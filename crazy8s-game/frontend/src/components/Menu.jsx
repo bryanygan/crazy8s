@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import Dialog from './Dialog';
 import Choice from './Choice';
+import Rules from './Rules';
 
 export const TURN_LIMITS = [[30, '30 sec'], [60, '1 min'], [120, '2 min'], [0, 'None']];
 
 const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
   const [leaving, setLeaving] = useState(false);
+  const [reading, setReading] = useState(false);
+  if (reading) return <Rules onClose={onClose} />;
   if (leaving) {
     return (
       <Dialog title="Leave this game?" onClose={() => setLeaving(false)}>
@@ -51,6 +54,7 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
       )}
       {!game.isPublic && <p className="menu-id">Room code <strong>{game.gameId}</strong></p>}
       <button type="button" className="button" onClick={onClose}>Back to the game</button>
+      <button type="button" className="button button-quiet" onClick={() => setReading(true)}>Rules</button>
       <button type="button" className="button button-quiet" onClick={() => setLeaving(true)}>Leave game</button>
     </Dialog>
   );

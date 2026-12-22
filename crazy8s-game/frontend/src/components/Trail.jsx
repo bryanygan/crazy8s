@@ -5,7 +5,7 @@ import { parseCard } from '../game/cards';
 const SHOWN = 4;
 
 // Recent moves, oldest first, with the latest one spelled out
-const Trail = ({ game, me }) => {
+const Trail = ({ game, me, children }) => {
   const moves = (game.trail || []).slice(-SHOWN);
   const latest = moves.at(-1);
   const name = (id) => (id === me ? 'You' : game.players.find(p => p.id === id)?.name);
@@ -34,6 +34,7 @@ const Trail = ({ game, me }) => {
       </ol>
       <p>{latest ? summariseMove(latest, game, me) : `Round ${game.roundNumber} has started`}</p>
       <span className="sr-only" aria-live="polite">{latest && describeMove(latest, game, me)}</span>
+      {children}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CardFace } from './Card';
 import Chat from './Chat';
+import Coach from './Coach';
 import Dialog from './Dialog';
 import Flight from './Flight';
 import Hand from './Hand';
@@ -15,6 +16,7 @@ import Trail from './Trail';
 import { cardName, sortHand } from '../game/cards';
 import { useLanding } from '../hooks/useLanding';
 import { useRoomColour } from '../hooks/useRoomColour';
+import { useTip } from '../hooks/useTip';
 import { isPlayable, togglePick, whatFits, whyNot } from '../game/rules';
 
 // Everyone else in turn order, starting with the player after me
@@ -34,7 +36,8 @@ const useSpoken = (message) => {
   return (playerId) => recent.find(m => m.playerId === playerId)?.text;
 };
 
-const Table = ({ state, isHost, settings, onSettings }) => {
+// `coach` is only there in the tutorial, which runs on this same table
+const Table = ({ state, isHost, settings, onSettings, coach }) => {
   const { game, me, hand, clock, messages, nextRoundAt, send, leave, playNow, muted, toggleMute } = state;
   const [selected, setSelected] = useState([]);
   const [problem, setProblem] = useState('');
@@ -60,6 +63,7 @@ const Table = ({ state, isHost, settings, onSettings }) => {
     setOpen(o => (o === 'suit' ? null : o));
   }, [lastMove, game.currentPlayerId, game.roundNumber]);
 
+  const [tip, closeTip] = useTip(game, hand, myTurn && !flying && !coach);
   const saidBy = useSpoken(game.isPublic ? messages.at(-1) : null);
 
   useEffect(() => {
@@ -106,21 +110,25 @@ const Table = ({ state, isHost, settings, onSettings }) => {
   const unread = !game.isPublic && messages.length > read && open !== 'chat';
 
   return (
-    <main className="table" ref={tableRef} data-my-turn={myTurn || undefined}>
+    <main className="table" ref={tableRef} data-my-turn={myTurn || undefined} data-coach={coach ? true : undefined}>
       <header className="table-bar">
-        <span>Round {game.roundNumber}</span>
+        <span>{coach?.label ?? `Round ${game.roundNumber}`}</span>
         {saidBy(me) && <span className="said" role="status"><span className="sr-only">You said </span>{saidBy(me)}</span>}
-        <span>
+        {coach ? <button type="button" onClick={coach.onLeave}>Leave</button> : <span>
           <button type="button" onClick={() => setOpen('chat')}>{game.isPublic ? 'Say' : 'Chat'}{unread && <i className="unread" />}{unread && <span className="sr-only">, new messages</span>}</button>
           <button type="button" onClick={() => setOpen('menu')}>Menu</button>
-        </span>
+        </span>}
       </header>
 
       <ul className="seats" data-count={game.players.length - 1} aria-label="Other players">
         {othersInOrder(game.players, me).map(p => <Seat key={p.id} player={p} said={saidBy(p.id)} isTurn={p.id === game.currentPlayerId} />)}
       </ul>
 
-      <Trail game={{ ...game, trail }} me={me} />
+      {coach ? <Coach title={coach.title} say={problem || coach.say} /> : (
+        <Trail game={{ ...game, trail }} me={me}>
+          {tip && <div className="tip" role="status"><p>{tip}</p><button type="button" onClick={closeTip}>Got it</button></div>}
+        </Trail>
+      )}
 
       <div className="centre">
         <SuitClock suit={suit} clock={clock} />
@@ -135,7 +143,7 @@ const Table = ({ state, isHost, settings, onSettings }) => {
         </div>
       </div>
 
-      <p className="hint" role="status" data-problem={problem ? true : undefined}>{hint()}</p>
+      {!coach && <p className="hint" role="status" data-problem={problem ? true : undefined}>{hint()}</p>}
 
       <Hand
         cards={sortHand(hand, settings.sort)}
@@ -144,7 +152,11 @@ const Table = ({ state, isHost, settings, onSettings }) => {
         onPick={pick}
       />
 
-      {game.isPublic && myself?.isEliminated ? (
+      {coach?.next ? (
+        <div className="actions actions-one">
+          <button type="button" className="button" disabled={Boolean(flying)} onClick={coach.next}>Next</button>
+        </div>
+      ) : game.isPublic && myself?.isEliminated ? (
         <div className="actions actions-one">
           <button type="button" className="button" onClick={nextGame}>Play a new game</button>
         </div>
