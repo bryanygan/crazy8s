@@ -156,16 +156,20 @@ The roadmap assumes the recommended answer to each.
 
 ### Phase 4: Accounts that last
 
-- [ ] Upgrade `mongoose` and `mongodb` first: the installed versions have critical security advisories. They are not loaded while accounts are off.
-- [ ] Write and commit the MongoDB user models; test that accounts survive a restart.
-- [ ] If the database is down, fail sign-up clearly. Never pretend to save an account.
-- [ ] Password reset and email verification through an email provider.
-- [ ] Account deletion.
-- [ ] Record results on the server; exclude private and bot-only games from stats.
-- [ ] Let a guest keep the game they just finished when they sign up.
-- [ ] Test backup and restore for MongoDB.
+Players sign in with a code sent by email, so there are no passwords, resets or separate verification.
 
-**Done when:** sign-up, reset, stats and deletion all work on staging across a redeploy.
+- [x] Move to the patched MongoDB driver and remove `mongoose`.
+- [x] Save accounts in MongoDB, and test that they survive a restart.
+- [x] If the database is down, fail sign-in clearly. Never pretend to save an account.
+- [ ] Connect an email provider (Resend) and verify crazy8s.me with it.
+- [x] Account deletion.
+- [x] Record results on the server; exclude private and bot-only games from stats.
+- [x] Let a guest keep the game they just finished when they sign up.
+- [x] Test backup and restore for MongoDB (`npm run backup`).
+- [ ] Decide where backups are kept and how often they run.
+- [ ] Publish the privacy policy (Phase 6) before switching accounts on for everyone.
+
+**Done when:** sign-in, stats and deletion all work on staging across a redeploy.
 
 ### Phase 5: Tutorial
 

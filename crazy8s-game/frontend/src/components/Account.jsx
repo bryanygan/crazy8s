@@ -56,7 +56,7 @@ const SignIn = ({ askForCode, signIn, onClose }) => {
         <button type="submit" className="button" disabled={busy}>{request ? 'Sign in' : 'Email me a code'}</button>
       </form>
       {request
-        ? <button type="button" className="button button-quiet" onClick={() => setRequest(null)}>Use another address or get a new code</button>
+        ? <button type="button" className="button button-quiet" onClick={() => setRequest(null)}>Change address or resend</button>
         : <button type="button" className="button button-quiet" onClick={onClose}>Not now</button>}
     </Dialog>
   );
