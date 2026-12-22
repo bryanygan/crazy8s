@@ -1,5 +1,7 @@
 // This file contains utility functions for managing the deck of cards, including shuffling and dealing cards.
 
+const crypto = require('crypto');
+
 const SUITS = ['Hearts', 'Diamonds', 'Clubs', 'Spades'];
 const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'Jack', 'Queen', 'King', 'Ace'];
 
@@ -23,7 +25,7 @@ function createDeck() {
 // Function to shuffle the deck
 function shuffleDeck(deck) {
     for (let i = deck.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = crypto.randomInt(i + 1);
         [deck[i], deck[j]] = [deck[j], deck[i]];
     }
     return deck;

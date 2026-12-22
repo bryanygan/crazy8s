@@ -106,15 +106,12 @@ Effects accumulate until someone cannot or chooses not to counter
 ### Empty Draw Pile
 If the draw pile is empty, shuffle the discard pile (except the top card) to form a new draw pile.
 
-### Invalid Plays
-If a player makes an invalid play, they must take back their cards and draw one penalty card.
-
 ## Quick Reference
 
 | Card | Effect |
 |------|--------|
 | Jack | Skip next player |
-| Queen | Reverse direction |
+| Queen | Reverse direction (skip with 2 players) |
 | Ace | +4 cards (stackable with Aces/2s of same suit) |
 | 2 | +2 cards (stackable with 2s/Aces of same suit) |
 | 8 | Wild card - choose new suit |

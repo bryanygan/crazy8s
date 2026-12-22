@@ -1,0 +1,163 @@
+// Engine rules that a full tournament depends on, using the real deck.
+const Game = require('../src/models/game');
+
+const SUITS = ['Hearts', 'Diamonds', 'Clubs', 'Spades'];
+let nextId = 0;
+const card = (rank, suit) => ({ id: `t${nextId++}`, rank, suit });
+
+// A started game with a known table, `turn` to play.
+const table = (playerCount, { hands = {}, top = card('5', 'Hearts'), turn = 0, direction = 1 } = {}) => {
+    const ids = ['a', 'b', 'c', 'd'].slice(0, playerCount);
+    const game = new Game(ids, ids, 'a');
+    game.startGame();
+    game.discardPile = [top];
+    game.currentPlayerIndex = turn;
+    game.direction = direction;
+    for (const [id, hand] of Object.entries(hands)) game.getPlayerById(id).hand = hand;
+    return game;
+};
+
+const stopTimers = (game) => clearTimeout(game.nextRoundTimer);
+
+// Plays any legal move for whoever's turn it is.
+const takeTurn = (game) => {
+    const player = game.getCurrentPlayer();
+    if (!player) throw new Error(`Nobody can move in round ${game.currentRound}`);
+    for (const c of [...player.hand]) {
+        const suit = SUITS[Math.floor(Math.random() * 4)];
+        if (game.playCard(player.id, [c], suit).success) return;
+    }
+    if (game.pendingTurnPass !== player.id) {
+        const drew = game.drawCards(player.id);
+        if (!drew.success) throw new Error(drew.error);
+        return;
+    }
+    const passed = game.passTurnAfterDraw(player.id);
+    if (!passed.success) throw new Error(passed.error);
+};
+
+describe('full tournaments', () => {
+    test.each([2, 3, 4])('%i players always play down to one winner', (count) => {
+        for (let run = 0; run < 25; run++) {
+            const ids = ['a', 'b', 'c', 'd'].slice(0, count);
+            const game = new Game(ids, ids, 'a');
+            game.startGame();
+
+            for (let moves = 0; game.gameState !== 'finished'; moves++) {
+                if (moves > 20000) throw new Error('Tournament never finished');
+                if (!game.roundInProgress) {
+                    stopTimers(game);
+                    game.startNextRound();
+                }
+                takeTurn(game);
+            }
+
+            expect(game.tournamentWinner).toBeTruthy();
+            expect(game.tournamentRounds).toHaveLength(count - 1);
+            expect(game.eliminatedPlayers).toHaveLength(count - 1);
+        }
+    });
+
+    test('survivors can play again in the next round', () => {
+        const game = table(3);
+        game.markPlayerSafe(game.getPlayerById('a'));
+        game.markPlayerSafe(game.getPlayerById('b'));
+        stopTimers(game);
+        expect(game.getPlayerById('c').isEliminated).toBe(true);
+
+        game.startNextRound();
+        expect(game.activePlayers.map(p => p.id)).toEqual(['a', 'b']);
+        expect(game.activePlayers.every(p => !p.isSafe && p.hand.length === 8)).toBe(true);
+        expect(game.getCurrentPlayer()).toBeTruthy();
+        expect(game.getGameState().roundNumber).toBe(2);
+    });
+
+    test('a safe player cannot restart a round that is still being played', () => {
+        const game = table(3);
+        game.markPlayerSafe(game.getPlayerById('a'));
+        const hand = [...game.getPlayerById('b').hand];
+        game.manualStartNextRound('a');
+        expect(game.getPlayerById('b').hand).toEqual(hand);
+    });
+
+    test('a game cannot be started twice', () => {
+        const game = table(2);
+        expect(game.startGame().success).toBe(false);
+    });
+});
+
+describe('cheating with card data', () => {
+    test('a real card id cannot be sent with a different rank or suit', () => {
+        const three = card('3', 'Clubs');
+        const game = table(2, { hands: { a: [three, card('4', 'Clubs')] } });
+        game.playCard('a', [{ id: three.id, rank: '8', suit: 'Spades' }], 'Spades');
+        expect(game.getTopDiscardCard().rank).toBe('5');
+        expect(game.getPlayerById('a').hand).toHaveLength(2);
+    });
+
+    test('one card cannot be played twice in a stack', () => {
+        const two = card('2', 'Hearts');
+        const game = table(2, { hands: { a: [two, card('4', 'Clubs')] } });
+        expect(game.playCard('a', [two, two]).success).toBe(false);
+        expect(game.drawStack).toBe(0);
+    });
+
+    test('an 8 inside a stack still needs a declared suit', () => {
+        const stack = [card('Jack', 'Hearts'), card('8', 'Hearts')];
+        const game = table(2, { hands: { a: [...stack, card('4', 'Clubs')] } });
+        expect(game.playCard('a', stack).success).toBe(false);
+        expect(game.playCard('a', stack, 'Clubs').success).toBe(true);
+        expect(game.declaredSuit).toBe('Clubs');
+    });
+
+    test('a rejected play after drawing does not allow a second draw', () => {
+        const bad = card('9', 'Clubs');
+        const game = table(2, { hands: { a: [bad, card('6', 'Hearts')] } });
+        game.drawCards('a');
+        expect(game.playCard('a', [bad]).success).toBe(false);
+        expect(game.drawCards('a').success).toBe(false);
+        expect(game.passTurnAfterDraw('a').success).toBe(true);
+    });
+});
+
+describe('turn order', () => {
+    const next = (game, rank, count = 1) => {
+        const player = game.getCurrentPlayer();
+        const stack = SUITS.slice(0, count).map(suit => card(rank, suit));
+        player.hand = [...stack, card('3', 'Clubs'), card('4', 'Clubs')];
+        expect(game.playCard(player.id, stack).success).toBe(true);
+        return game.getCurrentPlayer().id;
+    };
+
+    test('2 players: Jack and Queen both skip, so you play again', () => {
+        expect(next(table(2), 'Jack')).toBe('a');
+        expect(next(table(2), 'Queen')).toBe('a');
+        expect(next(table(2), 'Queen', 2)).toBe('a');
+    });
+
+    test('Jack skips one player in the direction of play', () => {
+        expect(next(table(3), 'Jack')).toBe('c');
+        expect(next(table(3, { direction: -1 }), 'Jack')).toBe('b');
+        expect(next(table(4, { direction: -1 }), 'Jack')).toBe('c');
+        expect(next(table(4), 'Jack', 2)).toBe('d');
+    });
+
+    test('Jack does not waste its skip on a safe player', () => {
+        const game = table(4);
+        game.markPlayerSafe(game.getPlayerById('b'));
+        expect(next(game, 'Jack')).toBe('d');
+    });
+
+    test('Queen reverses with 3 or more players', () => {
+        expect(next(table(3), 'Queen')).toBe('c');
+        expect(next(table(4), 'Queen')).toBe('d');
+    });
+
+    test('going out keeps play moving in the current direction', () => {
+        const last = card('6', 'Hearts');
+        const game = table(4, { direction: -1, turn: 2, hands: { c: [last] } });
+        game.playCard('c', [last]);
+        expect(game.getPlayerById('c').isSafe).toBe(true);
+        expect(game.getCurrentPlayer().id).toBe('b');
+    });
+});

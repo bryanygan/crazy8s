@@ -9,22 +9,19 @@ const Chat = ({ socket }) => {
   useEffect(() => {
     if (!socket) return;
 
-    socket.on('chat message', (message) => {
-      setMessages(prev => [...prev.slice(-50), message]); // Keep only last 50 messages
-    });
+    const add = (message) => setMessages(prev => [...prev.slice(-49), message]);
+    const addPlay = (data) => add(`${data.playerName}: ${data.message}`);
+    const addDraw = (data) => add(`${data.playerName} drew ${data.cardCount} card(s)`);
 
-    socket.on('cardPlayed', (data) => {
-      setMessages(prev => [...prev.slice(-50), `${data.playerName}: ${data.message}`]);
-    });
+    socket.on('chat message', add);
 
-    socket.on('playerDrewCards', (data) => {
-      setMessages(prev => [...prev.slice(-50), `${data.playerName} drew ${data.cardCount} card(s)`]);
-    });
+    socket.on('cardPlayed', addPlay);
+    socket.on('playerDrewCards', addDraw);
 
     return () => {
-      socket.off('chat message');
-      socket.off('cardPlayed');
-      socket.off('playerDrewCards');
+      socket.off('chat message', add);
+      socket.off('cardPlayed', addPlay);
+      socket.off('playerDrewCards', addDraw);
     };
   }, [socket]);
 
@@ -94,6 +91,7 @@ const Chat = ({ socket }) => {
             <div style={{ display: 'flex', gap: '5px' }}>
               <input
                 type="text"
+                maxLength={200}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && sendMessage()}

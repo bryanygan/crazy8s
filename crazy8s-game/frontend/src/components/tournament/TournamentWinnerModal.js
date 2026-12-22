@@ -1,7 +1,7 @@
 import React from 'react';
 import { FaTrophy, FaChartBar, FaHome } from 'react-icons/fa';
 
-const TournamentWinnerModal = ({ isOpen, winnerData, onClose }) => {
+const TournamentWinnerModal = ({ isOpen, winnerData, onClose, onLeave }) => {
   if (!isOpen || !winnerData) return null;
 
   return (
@@ -101,7 +101,7 @@ const TournamentWinnerModal = ({ isOpen, winnerData, onClose }) => {
         )}
 
         <button
-          onClick={() => window.location.reload()}
+          onClick={onLeave}
           style={{
             padding: '15px 30px',
             backgroundColor: '#3498db',

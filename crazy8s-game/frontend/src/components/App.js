@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AuthModal, UserDashboard } from './auth';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { ConnectionProvider, useConnection } from '../contexts/ConnectionContext';
@@ -16,6 +16,8 @@ import { useTournament } from '../hooks/useTournament';
 import { usePlayAgainVoting } from '../hooks/usePlayAgainVoting';
 import useSocketEvents from '../hooks/useSocketEvents';
 import useGameActions from '../hooks/useGameActions';
+import { useSeat } from '../hooks/useSeat';
+import { ACCOUNTS_ENABLED } from '../config';
 // Icons
 import { FaTrophy, FaHome } from 'react-icons/fa';
 
@@ -36,25 +38,28 @@ import RoundEndModal from './tournament/RoundEndModal';
 import TournamentWinnerModal from './tournament/TournamentWinnerModal';
 import TournamentPlayerDisplay from './tournament/TournamentPlayerDisplay';
 
-// --- INLINE COMPONENT DEFINITIONS REMOVED ---
-// PlayerHand, GameBoard, SuitSelector, Settings, Chat, TournamentStatus,
-// SafePlayerNotification, RoundEndModal, TournamentWinnerModal,
-// TournamentPlayerDisplay, and DebugPanel have been extracted to separate files.
-// See components/game/ and components/tournament/
-
-const PLACEHOLDER_REMOVED = true; // Marker for removed inline components
-if (PLACEHOLDER_REMOVED) { /* noop - prevents unused var warning */ }
-
-// GameApp component starts below
-// (Inline components removed — see components/game/ and components/tournament/)
+const SETTINGS_KEY = 'crazy8s_settings';
+const DEFAULT_SETTINGS = {
+  sortByRank: false,
+  groupBySuit: false,
+  experiencedMode: false,
+  enableTimer: true,
+  timerDuration: 60,
+  timerWarningTime: 15,
+  theme: 'default',
+  soundEnabled: true,
+  animationsEnabled: true,
+  autoPlay: false,
+  customCardback: 'default'
+};
 
 // Main App component (wrapped with authentication)
 const GameApp = () => {
   const { user, token, isAuthenticated, updateSettings, migrateLocalSettings: authMigrateSettings, logout } = useAuth();
-  const { socket, isConnected, connectWithAuth, connectAsGuest, requestGameState, addConnectionListener } = useConnection();
+  const { socket, isConnected, connect } = useConnection();
   
   // Use extracted hooks
-  const { gameState, setGameState, playerId, setPlayerId, playerName, setPlayerName, gameId, setGameId } = useGameState();
+  const { gameState, setGameState, playerId, setPlayerId, playerName, setPlayerName } = useGameState();
   const { playerHand, setPlayerHand, selectedCards, setSelectedCards, validCards, setValidCards } = usePlayerHand();
   const { toasts, addToast, removeToast, setToasts } = useToasts();
   const { settings, setSettings } = useSettings();
@@ -80,7 +85,6 @@ const GameApp = () => {
   // Debug mode state
   const [debugMode, setDebugMode] = useState(false);
   const [debugGameSetup] = useState({
-    playerCount: 3,
     playerNames: ['Debug Player 1', 'Debug Player 2', 'Debug Player 3'],
     customHands: [
   // Standard 52-card deck for customHands (copy/paste as needed)
@@ -206,48 +210,22 @@ const GameApp = () => {
     hasDrawnThisTurnRef.current = hasDrawnThisTurn;
   }, [hasDrawnThisTurn]);
 
-  // Load settings from localStorage on component mount with enhanced compatibility
+  // Load saved settings: from the account when signed in, otherwise this browser
   useEffect(() => {
-    if (playerId) {
-      const defaultSettings = {
-        sortByRank: false,
-        groupBySuit: false,
-        experiencedMode: false,
-        enableTimer: true,
-        timerDuration: 60,
-        timerWarningTime: 15,
-        theme: 'default',
-        soundEnabled: true,
-        animationsEnabled: true,
-        autoPlay: false,
-        customCardback: 'default'
-      };
-
-      // Check if user is authenticated and has server settings
-      if (isAuthenticated && user?.settings) {
-        // Use server settings for authenticated users
-        const serverSettings = { ...defaultSettings, ...user.settings };
-        setSettings(serverSettings);
-      } else {
-        // Fallback to localStorage for unauthenticated users
-        const savedSettings = localStorage.getItem(`crazy8s_settings_${playerId}`);
-        if (savedSettings) {
-          try {
-            const parsed = JSON.parse(savedSettings);
-            const mergedSettings = { ...defaultSettings, ...parsed };
-            setSettings(mergedSettings);
-          } catch (error) {
-            setSettings(defaultSettings);
-          }
-        } else {
-          setSettings(defaultSettings);
-        }
+    let saved = isAuthenticated ? user?.settings : null;
+    if (!saved) {
+      try {
+        saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+      } catch (error) {
+        saved = null;
       }
     }
-  }, [playerId, isAuthenticated, user, setSettings]);
+    setSettings({ ...DEFAULT_SETTINGS, ...saved });
+  }, [isAuthenticated, user, setSettings]);
 
   // Debug mode activation - secret keyboard combo Ctrl+Shift+D then EBUG
   useEffect(() => {
+    if (process.env.NODE_ENV !== 'development') return;
     const handleKeyDown = (e) => {
       if (e.ctrlKey && e.shiftKey && e.code === 'KeyD') {
         const sequence = ['KeyE', 'KeyB', 'KeyU', 'KeyG'];
@@ -273,6 +251,8 @@ const GameApp = () => {
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  const isHost = playerId !== null && gameState?.gameCreator === playerId;
 
   const validateTimerSettings = (newSettings) => {
     const validated = { ...newSettings };
@@ -302,29 +282,16 @@ const GameApp = () => {
     
     setSettings(validatedSettings);
     
-    // Save to appropriate storage based on authentication status
-    if (isAuthenticated && updateSettings) {
-      // Save to server for authenticated users
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(validatedSettings));
+    } catch (error) {
+      // Storage is blocked, so the settings last until the page closes
+    }
+    if (isAuthenticated) {
       try {
         await updateSettings(validatedSettings);
       } catch (error) {
-        // Fallback to localStorage if server sync fails
-        if (playerId) {
-          localStorage.setItem(`crazy8s_settings_${playerId}`, JSON.stringify(validatedSettings));
-        }
-      }
-    } else {
-      // Save to localStorage for unauthenticated users
-      if (playerId) {
-        const settingsToSave = {
-          ...validatedSettings,
-          _metadata: {
-            lastModified: new Date().toISOString(),
-            version: '2.0.0',
-            playerId: playerId
-          }
-        };
-        localStorage.setItem(`crazy8s_settings_${playerId}`, JSON.stringify(settingsToSave));
+        // Saved in this browser instead
       }
     }
     
@@ -334,7 +301,7 @@ const GameApp = () => {
       oldSettings.timerDuration !== validatedSettings.timerDuration ||
       oldSettings.timerWarningTime !== validatedSettings.timerWarningTime;
       
-    if (socket && gameState?.gameId && timerSettingsChanged) {
+    if (socket && isHost && timerSettingsChanged) {
       socket.emit('updateTimerSettings', {
         gameId: gameState.gameId,
         timerSettings: {
@@ -402,49 +369,39 @@ const GameApp = () => {
     }
   };
 
-  // Initialize socket connection with authentication support and enhanced reconnection
   useEffect(() => {
-    if (isAuthenticated && token) {
-      connectWithAuth(token);
-    } else {
-      connectAsGuest();
+    connect(isAuthenticated ? token : null);
+  }, [isAuthenticated, token, connect]);
+
+  const clearGame = useCallback(() => {
+    setGameState(null);
+    setPlayerHand([]);
+    setSelectedCards([]);
+    setShowSuitSelector(false);
+    setShowRoundEndModal(false);
+    setShowTournamentWinnerModal(false);
+  }, [setGameState, setPlayerHand, setSelectedCards, setShowSuitSelector, setShowRoundEndModal, setShowTournamentWinnerModal]);
+
+  const { isRejoining, leaveGame } = useSeat({ socket, playerIdRef, setPlayerId, clearGame, addToast });
+
+  const confirmLeave = () => {
+    const isOut = gameState?.players.find(p => p.id === playerId)?.isEliminated;
+    const inPlay = gameState?.gameState === 'playing' && !isOut;
+    if (!inPlay || window.confirm('Leave this game? You will not be able to come back to it.')) {
+      leaveGame();
     }
-  }, [isAuthenticated, token, connectWithAuth, connectAsGuest]);
+  };
 
   // Socket event handlers (extracted to useSocketEvents hook)
   useSocketEvents({
-    socket, gameState, playerId, isAuthenticated,
+    socket, gameState, playerId,
     playerIdRef, hasDrawnThisTurnRef, addToast,
     setGameState, setPlayerHand, setHasDrawnThisTurn, setIsDrawing,
     setIsSkipping, setSelectedCards, setPlayAgainVotes,
     setRoundEndData, setShowRoundEndModal, setNextRoundTimer,
-    setTournamentWinnerData, setShowTournamentWinnerModal, setShowAuthModal,
+    setTournamentWinnerData, setShowTournamentWinnerModal,
     setTournamentStatus, setGlobalTimer, setPlayerName, authMigrateSettings,
   });
-
-  // Set playerId when socket is available and connected
-  useEffect(() => {
-    if (socket && socket.connected && socket.id) {
-      setPlayerId(socket.id);
-    }
-  }, [socket, socket?.connected, socket?.id, setPlayerId]);
-
-  // Listen for connection events from ConnectionContext
-  useEffect(() => {
-    const handleConnectionEvent = (event, data) => {
-      if (event === 'connected' && data.socketId) {
-        setPlayerId(data.socketId);
-        removeToast();
-
-        if (gameId || (gameState && gameState.gameState !== 'waiting')) {
-          requestGameState();
-        }
-      }
-    };
-
-    const unsubscribe = addConnectionListener(handleConnectionEvent);
-    return () => unsubscribe();
-  }, [addConnectionListener, gameId, gameState, requestGameState, removeToast, setPlayerId]);
 
   // Computed values
   const isMyTurn = gameState?.currentPlayerId === playerId;
@@ -461,7 +418,7 @@ const GameApp = () => {
     handleStartNewGame,
     parseTopCard,
   } = useGameActions({
-    socket, gameState, playerId, playerHand, selectedCards, settings,
+    socket, gameState, playerId, playerHand, selectedCards,
     isMyTurn, hasDrawnThisTurn, isDrawing, isSkipping, lastActionTime, playAgainVotes,
     addToast, setSelectedCards, setShowSuitSelector,
     setHasDrawnThisTurn, setIsDrawing, setIsSkipping, setLastActionTime,
@@ -537,19 +494,11 @@ useEffect(() => {
 
   // Create a debug game on the server
   const startDebugGame = () => {
-    if (!socket) return;
-    const ids = [
-      socket.id,
-      ...Array.from({ length: debugGameSetup.playerCount - 1 }, (_, i) => `debug_${i + 1}`)
-    ];
-    setDebugPlayers(ids.map((id, idx) => ({ id, name: debugGameSetup.playerNames[idx] })));
-    setPlayerId(ids[0]);
+    socket.once('debugPlayers', setDebugPlayers);
     socket.emit('createDebugGame', {
-      playerIds: ids,
       playerNames: debugGameSetup.playerNames,
       customHands: debugGameSetup.customHands,
-      startingCard: debugGameSetup.startingCard,
-      debugMode: true
+      startingCard: debugGameSetup.startingCard
     });
     setShowDebugPanel(false);
   };
@@ -634,7 +583,7 @@ const handleLogout = async () => {
     }
   `;
 
-  if (!isConnected) {
+  if (!isConnected || isRejoining) {
     return (
       <div style={{ 
         padding: '20px', 
@@ -651,9 +600,9 @@ const handleLogout = async () => {
           borderRadius: '10px',
           boxShadow: '0 4px 8px rgba(0,0,0,0.1)'
         }}>
-          <h2 style={{ color: '#2c3e50' }}>🔌 Connecting to server...</h2>
+          <h2 style={{ color: '#2c3e50' }}>{gameState || isRejoining ? 'Getting you back to your game...' : 'Connecting...'}</h2>
           <div style={{ fontSize: '14px', color: '#7f8c8d' }}>
-            Please wait while we establish connection...
+            {gameState || isRejoining ? 'Your seat is being held for you.' : 'This usually takes a second or two.'}
           </div>
         </div>
         
@@ -703,7 +652,6 @@ const handleLogout = async () => {
           }}
           onGameJoined={({ gameId, playerName }) => {
             setPlayerName(playerName);
-            setGameId(gameId);
             if (!playerName.trim() || !gameId.trim()) {
               addToast('Please enter both name and game ID', 'error');
               return;
@@ -770,7 +718,7 @@ const handleLogout = async () => {
           flexWrap: 'wrap'
         }}>
           {/* User Status Display */}
-          {isAuthenticated ? (
+          {ACCOUNTS_ENABLED && (isAuthenticated ? (
             <div style={{
               display: 'flex',
               alignItems: 'center',
@@ -835,14 +783,14 @@ const handleLogout = async () => {
                 Playing as Guest
               </span>
             </div>
-          )}
+          ))}
 
           {/* Action Buttons */}
           <div style={{
             display: 'flex',
             gap: '8px'
           }}>
-            {isAuthenticated ? (
+            {ACCOUNTS_ENABLED && (isAuthenticated ? (
               <>
                 <button
                   onClick={() => setShowUserDashboard(true)}
@@ -900,8 +848,22 @@ const handleLogout = async () => {
               >
                 🔑 Sign In / Register
               </button>
-            )}
-            
+            ))}
+            <button
+              onClick={confirmLeave}
+              style={{
+                padding: '8px 16px',
+                backgroundColor: '#fff',
+                color: '#2c3e50',
+                border: '1px solid #bdc3c7',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontSize: '14px',
+                fontWeight: 'bold'
+              }}
+            >
+              Leave game
+            </button>
           </div>
         </div>
       </div>
@@ -985,8 +947,16 @@ const handleLogout = async () => {
           </div>
         </div>
         
+        {gameState.gameState === 'waiting' && (gameState.players.length < 2 || !isHost) && (
+          <div style={{ marginTop: '15px', color: '#2c3e50' }}>
+            {gameState.players.length < 2
+              ? 'Send the game ID to a friend. You can start once someone joins.'
+              : `Waiting for ${gameState.players.find(p => p.id === gameState.gameCreator)?.name || 'the host'} to start the game...`}
+          </div>
+        )}
+
         {/* Start Game Button */}
-        {gameState.gameState === 'waiting' && gameState.players.length >= 2 && (
+        {gameState.gameState === 'waiting' && isHost && gameState.players.length >= 2 && (
           <div style={{ marginTop: '15px' }}>
             <button
               onClick={startGame}
@@ -1006,7 +976,7 @@ const handleLogout = async () => {
             </button>
             
             {/* Auth Upgrade Hint for Guests */}
-            {!isAuthenticated && (
+            {ACCOUNTS_ENABLED && !isAuthenticated && (
               <div style={{
                 marginTop: '10px',
                 padding: '8px 12px',
@@ -1329,9 +1299,6 @@ const handleLogout = async () => {
           <div style={{ color: '#7f8c8d', fontSize: '16px' }}>
             ⏳ Waiting for {gameState.currentPlayer} to play...
           </div>
-          <div style={{ color: '#95a5a6', fontSize: '12px', marginTop: '5px' }}>
-            Current Player ID: {gameState.currentPlayerId} | Your ID: {playerId}
-          </div>
         </div>
       )}
 
@@ -1371,7 +1338,7 @@ const handleLogout = async () => {
               📊 Final Results
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-              {gameState.players
+              {[...gameState.players]
                 .sort((a, b) => {
                   // Winner first, then by elimination order
                   if (!a.isEliminated && b.isEliminated) return -1;
@@ -1576,7 +1543,7 @@ const handleLogout = async () => {
           {/* Alternative Actions */}
           <div style={{ display: 'flex', gap: '15px', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button
-              onClick={() => window.location.reload()}
+              onClick={confirmLeave}
               style={{
                 padding: '12px 25px',
                 backgroundColor: '#6c757d',
@@ -1657,6 +1624,7 @@ const handleLogout = async () => {
         isOpen={showTournamentWinnerModal}
         winnerData={tournamentWinnerData}
         onClose={() => setShowTournamentWinnerModal(false)}
+        onLeave={confirmLeave}
       />
 
       {/* Suit Selector Modal */}
@@ -1697,7 +1665,6 @@ const handleLogout = async () => {
         onSwitch={(id) => {
           if (socket) {
             socket.emit('switchPlayer', { newPlayerId: id });
-            setPlayerId(id);
           }
         }}
 
