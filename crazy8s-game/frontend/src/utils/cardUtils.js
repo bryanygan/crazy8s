@@ -10,6 +10,10 @@ export const isSameCard = (card1, card2) => {
   return card1.suit === card2.suit && card1.rank === card2.rank;
 };
 
+// Safe and eliminated players no longer take turns, which changes what stacks
+export const countPlayersInRound = (gameState) =>
+  gameState?.players?.filter(p => !p.isSafe && !p.isEliminated).length || 2;
+
 // Frontend counter draw validation
 export const canCounterDrawFrontend = (card, topCard) => {
   if (!topCard) return false;
@@ -29,7 +33,7 @@ export const getValidCardsForSelection = (playerHand, gameState, selectedCards, 
   if (!gameState || playerHand.length === 0) return [];
 
   let valid = [];
-  const activePlayers = gameState.players?.length || 2;
+  const activePlayers = countPlayersInRound(gameState);
 
   if (selectedCards.length === 0) {
     // No cards selected - show cards that can be played as bottom card

@@ -41,7 +41,7 @@ const RoundEndModal = ({ isOpen, roundData, nextRoundTimer, onClose, onStartNext
               Safe Players (Advancing):
             </div>
             <div style={{ color: '#27ae60', fontWeight: 'bold' }}>
-              {roundData.safeePlayers.join(', ') || 'None'}
+              {roundData.safePlayers.join(', ') || 'None'}
             </div>
           </div>
 
@@ -102,7 +102,7 @@ const RoundEndModal = ({ isOpen, roundData, nextRoundTimer, onClose, onStartNext
           fontSize: '14px',
           color: '#7f8c8d'
         }}>
-          {roundData.activePlayers} players remaining in tournament
+          {roundData.safePlayers.length} players remaining in tournament
           {isPlayerSafe && (
             <div style={{ marginTop: '5px', color: '#27ae60', fontWeight: 'bold' }}>
               ✨ You're advancing to the next round!

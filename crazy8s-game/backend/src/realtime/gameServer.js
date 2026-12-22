@@ -200,9 +200,9 @@ const attachGameServer = (io, options = {}) => {
     const sendClock = (room) => {
         if (!isBeingPlayed(room)) return;
         const deadline = turnDeadline(room);
-        if (deadline === null) return;
-        const timeLeft = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-        io.to(room.game.id).emit('timerUpdate', { timeLeft, isWarning: timeLeft <= room.timer.timerWarningTime });
+        const timeLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const isWarning = timeLeft !== null && timeLeft <= room.timer.timerWarningTime;
+        io.to(room.game.id).emit('timerUpdate', { timeLeft, isWarning });
     };
 
     // Call after anything that may have moved the game on

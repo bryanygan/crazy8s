@@ -3,7 +3,7 @@ import {
   validateCardStackFrontend,
   canStackCardsFrontend
 } from '../utils/cardValidation';
-import { isSameCard, getValidCardsForSelection } from '../utils/cardUtils';
+import { countPlayersInRound, isSameCard, getValidCardsForSelection } from '../utils/cardUtils';
 
 /**
  * Custom hook that provides all game action handlers.
@@ -15,7 +15,6 @@ const useGameActions = ({
   playerId,
   playerHand,
   selectedCards,
-  settings,
   isMyTurn,
   hasDrawnThisTurn,
   isDrawing,
@@ -57,7 +56,7 @@ const useGameActions = ({
       if (selectedCards.length === 0) {
         setSelectedCards([card]);
       } else {
-        const activePlayers = gameState?.players?.length || 2;
+        const activePlayers = countPlayersInRound(gameState);
 
         if (canStackCardsFrontend(selectedCards, card, activePlayers)) {
           setSelectedCards(prev => [...prev, card]);
@@ -97,7 +96,7 @@ const useGameActions = ({
       return;
     }
 
-    const activePlayers = gameState?.players?.length || 2;
+    const activePlayers = countPlayersInRound(gameState);
     const validation = validateCardStackFrontend(selectedCards, activePlayers);
 
     if (!validation.isValid) {
@@ -117,35 +116,25 @@ const useGameActions = ({
     } else {
       socket.emit('playCard', {
         gameId: gameState?.gameId,
-        cards: selectedCards,
-        timerSettings: {
-          enableTimer: settings.enableTimer,
-          timerDuration: settings.timerDuration,
-          timerWarningTime: settings.timerWarningTime
-        }
+        cards: selectedCards
       });
       setSelectedCards([]);
       setHasDrawnThisTurn(false);
       setIsDrawing(false);
     }
-  }, [selectedCards, isMyTurn, gameState, playerHand, socket, settings, addToast, setSelectedCards, setShowSuitSelector, setHasDrawnThisTurn, setIsDrawing, parseTopCard]);
+  }, [selectedCards, isMyTurn, gameState, playerHand, socket, addToast, setSelectedCards, setShowSuitSelector, setHasDrawnThisTurn, setIsDrawing, parseTopCard]);
 
   const handleSuitSelect = useCallback((suit) => {
     socket.emit('playCard', {
       gameId: gameState?.gameId,
       cards: selectedCards,
-      declaredSuit: suit,
-      timerSettings: {
-        enableTimer: settings.enableTimer,
-        timerDuration: settings.timerDuration,
-        timerWarningTime: settings.timerWarningTime
-      }
+      declaredSuit: suit
     });
     setSelectedCards([]);
     setShowSuitSelector(false);
     setHasDrawnThisTurn(false);
     setIsDrawing(false);
-  }, [socket, gameState, selectedCards, settings, setSelectedCards, setShowSuitSelector, setHasDrawnThisTurn, setIsDrawing]);
+  }, [socket, gameState, selectedCards, setSelectedCards, setShowSuitSelector, setHasDrawnThisTurn, setIsDrawing]);
 
   const drawCard = useCallback(() => {
     const now = Date.now();
@@ -166,14 +155,9 @@ const useGameActions = ({
     setLastActionTime(now);
     setIsDrawing(true);
     socket.emit('drawCard', {
-      gameId: gameState?.gameId,
-      timerSettings: {
-        enableTimer: settings.enableTimer,
-        timerDuration: settings.timerDuration,
-        timerWarningTime: settings.timerWarningTime
-      }
+      gameId: gameState?.gameId
     });
-  }, [lastActionTime, isMyTurn, isDrawing, hasDrawnThisTurn, socket, gameState, settings, addToast, setLastActionTime, setIsDrawing]);
+  }, [lastActionTime, isMyTurn, isDrawing, hasDrawnThisTurn, socket, gameState, addToast, setLastActionTime, setIsDrawing]);
 
   const skipTurn = useCallback(() => {
     const now = Date.now();
@@ -199,19 +183,14 @@ const useGameActions = ({
     setIsSkipping(true);
 
     socket.emit('passTurnAfterDraw', {
-      gameId: gameState?.gameId,
-      timerSettings: {
-        enableTimer: settings.enableTimer,
-        timerDuration: settings.timerDuration,
-        timerWarningTime: settings.timerWarningTime
-      }
+      gameId: gameState?.gameId
     });
 
     setHasDrawnThisTurn(false);
     setIsDrawing(false);
 
     setTimeout(() => setIsSkipping(false), 1000);
-  }, [isSkipping, isMyTurn, hasDrawnThisTurn, gameState, playerId, socket, settings, addToast, setIsSkipping, setHasDrawnThisTurn, setIsDrawing]);
+  }, [isSkipping, isMyTurn, hasDrawnThisTurn, gameState, playerId, socket, addToast, setIsSkipping, setHasDrawnThisTurn, setIsDrawing]);
 
   const handlePlayAgainVote = useCallback(() => {
     if (!socket || !gameState?.gameId) {

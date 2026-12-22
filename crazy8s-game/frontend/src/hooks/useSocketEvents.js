@@ -9,7 +9,6 @@ const useSocketEvents = ({
   socket,
   gameState,
   playerId,
-  isAuthenticated,
   playerIdRef,
   hasDrawnThisTurnRef,
   addToast,
@@ -25,7 +24,6 @@ const useSocketEvents = ({
   setNextRoundTimer,
   setTournamentWinnerData,
   setShowTournamentWinnerModal,
-  setShowAuthModal,
   setTournamentStatus,
   setGlobalTimer,
   setPlayerName,
@@ -50,15 +48,9 @@ const useSocketEvents = ({
           fireConfetti();
         }
 
-        setPlayAgainVotes({
-          votedPlayers: [],
-          totalPlayers: data.players.filter(p => p.isConnected).length,
-          allVoted: false,
-          creatorVoted: false,
-          canStartGame: false,
-          gameCreator: data.players[0]?.id || null
-        });
       }
+
+      if (data.playAgainVoting) setPlayAgainVotes(data.playAgainVoting);
 
       setGameState(data);
     };
@@ -68,6 +60,7 @@ const useSocketEvents = ({
     };
 
     const handleError = (errorMsg) => {
+      setIsDrawing(false);
       if (errorMsg.includes('Not your turn') && hasDrawnThisTurnRef.current) {
         return;
       }
@@ -79,7 +72,7 @@ const useSocketEvents = ({
     };
 
     const handleCardPlayed = (data) => {
-      if (data.playerId !== socket.id) {
+      if (data.playerId !== playerIdRef.current) {
         addToast(`${data.playerName}: ${data.message}`, 'info');
       }
     };
@@ -128,7 +121,7 @@ const useSocketEvents = ({
       setGlobalTimer({
         timeLeft: timerData.timeLeft,
         isWarning: timerData.isWarning,
-        isActive: true
+        isActive: timerData.timeLeft !== null
       });
     };
 
@@ -202,41 +195,6 @@ const useSocketEvents = ({
       if (data.winnerId === playerIdRef.current) {
         fireConfetti();
 
-        if (!isAuthenticated) {
-          setTimeout(() => {
-            const shouldCreateAccount = window.confirm(
-              '🎉 Congratulations on winning!\n\n' +
-              'Want to save this victory?\n' +
-              'Create an account to:\n' +
-              '• Track your wins and achievements\n' +
-              '• Build your gaming statistics\n' +
-              '• Show off your victories to friends\n\n' +
-              'Create account now?'
-            );
-
-            if (shouldCreateAccount) {
-              setShowAuthModal(true);
-            }
-          }, 2000);
-        }
-      } else {
-        if (!isAuthenticated) {
-          setTimeout(() => {
-            const shouldCreateAccount = window.confirm(
-              'Great game!\n\n' +
-              'Want to track your gaming progress?\n' +
-              'Create an account to:\n' +
-              '• Save your game statistics\n' +
-              '• Track improvements over time\n' +
-              '• Unlock achievements\n\n' +
-              'Create account now?'
-            );
-
-            if (shouldCreateAccount) {
-              setShowAuthModal(true);
-            }
-          }, 3000);
-        }
       }
     };
 
@@ -290,7 +248,7 @@ const useSocketEvents = ({
       socket.off('tournamentStatus', handleTournamentStatus);
       socket.off('roundStarted', handleRoundStarted);
     };
-  }, [socket, gameState, playerId, isAuthenticated, addToast, playerIdRef, setHasDrawnThisTurn, setIsDrawing, setIsSkipping, setSelectedCards, setGameState, setPlayerHand, hasDrawnThisTurnRef, setPlayAgainVotes, setRoundEndData, setShowRoundEndModal, setNextRoundTimer, setTournamentWinnerData, setShowTournamentWinnerModal, setShowAuthModal, setTournamentStatus, setGlobalTimer]);
+  }, [socket, gameState, playerId, addToast, playerIdRef, setHasDrawnThisTurn, setIsDrawing, setIsSkipping, setSelectedCards, setGameState, setPlayerHand, hasDrawnThisTurnRef, setPlayAgainVotes, setRoundEndData, setShowRoundEndModal, setNextRoundTimer, setTournamentWinnerData, setShowTournamentWinnerModal, setTournamentStatus, setGlobalTimer]);
 
   // Authentication event handlers
   useEffect(() => {

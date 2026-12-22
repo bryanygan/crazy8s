@@ -1,77 +1,18 @@
 // Utility functions for card validation logic
 
-// Fixed simulateTurnControlFrontend function for App.js
+// Would a player still have the turn after playing this sequence? Must match
+// simulateTurnControl in the backend's game.js.
 const simulateTurnControlFrontend = (cardStack, activePlayers = 2) => {
   if (cardStack.length === 0) return true;
 
-  const playerCount = activePlayers;
+  const lastRank = cardStack[cardStack.length - 1].rank;
+  if (lastRank !== 'Jack' && lastRank !== 'Queen') return false;
 
-  // Check if this is a pure Jack stack in a 2-player game
-  const isPureJackStack = cardStack.every(card => card.rank === 'Jack');
-  const is2PlayerGame = playerCount === 2;
+  // With two players a Jack or Queen always comes back to you
+  if (activePlayers === 2) return true;
 
-  if (isPureJackStack && is2PlayerGame) {
-    return true; // Original player always keeps turn
-  }
-
-  // CORRECTED LOGIC: Check what the stack ends with
-  // The final turn control is determined by the nature of the ending cards
-
-  // Find the last card and check if it's a turn-passing type
-  const lastCard = cardStack[cardStack.length - 1];
-  const normalCardRanks = ['3', '4', '5', '6', '7', '9', '10', 'King'];
-  const drawCardRanks = ['2', 'Ace']; // These pass turn but have draw effects
-  const wildCardRanks = ['8']; // These pass turn but change suit
-
-  // If stack ends with normal/draw/wild cards, turn passes regardless of earlier cards
-  if (normalCardRanks.includes(lastCard.rank) ||
-      drawCardRanks.includes(lastCard.rank) ||
-      wildCardRanks.includes(lastCard.rank)) {
-    return false;
-  }
-
-  // If we reach here, stack ends with Jack or Queen - need to analyze the special card effects
-
-  // Count Queens in the entire stack for even/odd logic
-  let queenCount = 0;
-  let jackCount = 0;
-
-  for (const card of cardStack) {
-    if (card.rank === 'Queen') queenCount++;
-    if (card.rank === 'Jack') jackCount++;
-  }
-
-  if (is2PlayerGame) {
-    // 2-player logic for stacks ending with special cards
-
-    if (queenCount > 0) {
-      // Queen logic: even count = keep turn, odd count = pass turn
-      const queenKeepsTurn = (queenCount % 2 === 0);
-      return queenKeepsTurn;
-    }
-
-    if (jackCount > 0) {
-      // Pure Jack effect (since no Queens and no normal cards at end)
-      return true;
-    }
-  } else {
-    // 3+ player logic: even Queens = keep turn, odd Queens = pass turn
-    if (queenCount > 0) {
-      const queenKeepsTurn = (queenCount % 2 === 0);
-      return queenKeepsTurn;
-    }
-
-    if (jackCount > 0) {
-      // Pure Jack effect keeps turn
-      return true;
-    }
-
-    // No special cards at end of stack
-    return false;
-  }
-
-  // Fallback
-  return false;
+  // Otherwise an odd number of Queens hands the turn over
+  return cardStack.filter(card => card.rank === 'Queen').length % 2 === 0;
 };
 
 // Frontend card stack validation (matching backend logic)
