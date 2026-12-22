@@ -212,6 +212,18 @@ describe('cheating', () => {
         for (const card of gameOf(host).getPlayerHand(host.seat.playerId)) expect(seen).not.toContain(`"${card.id}"`);
     });
 
+    test('the trail survives a refresh and never says which cards were drawn', async () => {
+        await startServer();
+        const players = await started(2);
+        const mover = current(players);
+        mover.socket.emit('drawCard', {});
+        await until(() => mover.state.trail.length === 1, 'trail');
+        const back = await open();
+        back.socket.emit('rejoin', { token: mover.seat.token });
+        await until(() => back.state, 'state');
+        expect(back.state.trail).toEqual([{ id: 1, type: 'drew', playerId: mover.seat.playerId, count: 1, penalty: false }]);
+    });
+
     test('drawing always takes one card, whatever the client asks for', async () => {
         await startServer();
         const players = await started(2);

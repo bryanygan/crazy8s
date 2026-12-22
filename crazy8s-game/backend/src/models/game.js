@@ -331,7 +331,8 @@ class Game {
         this.discardPile.push(...cardsToPlay);
 
         // Handle multiple special card effects with proper turn management
-        this.applyCardEffects(cardsToPlay, declaredSuit);
+        const effects = this.applyCardEffects(cardsToPlay, declaredSuit);
+        this.emitEvent('played', { player, cards: cardsToPlay, suit: this.declaredSuit, owed: this.drawStack, ...effects });
 
         // Check win condition - tournament safety logic
         if (player.hand.length === 0) {
@@ -619,7 +620,8 @@ class Game {
         return steps;
     }
 
-    // Apply direction, draw penalty, declared suit and turn movement for a play
+    // Apply direction, draw penalty, declared suit and turn movement for a play.
+    // Returns what happened, so players can be told.
     applyCardEffects(cards, declaredSuit = null) {
         const count = (rank) => cards.filter(card => card.rank === rank).length;
 
@@ -630,7 +632,18 @@ class Game {
         this.drawStack = Math.min(this.drawStack + count('Ace') * 4 + count('2') * 2, MAX_DRAW_STACK);
         this.declaredSuit = count('8') > 0 ? declaredSuit : null;
 
-        for (let i = 0; i < steps; i++) this.nextPlayer();
+        const player = this.getCurrentPlayer();
+        const passed = [];
+        for (let i = 0; i < steps; i++) {
+            this.nextPlayer();
+            passed.push(this.getCurrentPlayer());
+        }
+
+        const inRound = this.playersInRound();
+        return {
+            skipped: steps === 0 ? inRound.filter(p => p !== player) : passed.slice(0, -1),
+            reversed: count('Queen') % 2 === 1 && inRound.length > 2
+        };
     }
 
     // Enhanced drawCards method that doesn't automatically advance turn
@@ -758,6 +771,7 @@ class Game {
         }
 
         logger.debug(`  Successfully drew ${drawnCards.length} cards total`);
+        this.emitEvent('drew', { player, count: drawnCards.length, penalty: isFromSpecialCard });
 
         // Mark player as having drawn this turn (unless it's from special card effect)
         if (!isFromSpecialCard) {

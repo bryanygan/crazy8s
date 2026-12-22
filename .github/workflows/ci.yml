@@ -34,5 +34,5 @@ jobs:
           cache: npm
           cache-dependency-path: crazy8s-game/frontend/package-lock.json
       - run: npm ci
-      - run: npm test -- --watchAll=false --passWithNoTests
+      - run: npm test
       - run: npm run build
