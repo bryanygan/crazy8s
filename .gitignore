@@ -5,8 +5,6 @@ node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-package-lock.json
-yarn.lock
 
 # Production builds
 build/
@@ -91,7 +89,6 @@ dist
 
 # Gatsby files
 .cache/
-public
 
 # Storybook build outputs
 .out
@@ -138,7 +135,6 @@ Thumbs.db
 
 # Configuration files that might contain secrets
 config/secrets.js
-config/database.js
 
 # PM2 ecosystem file
 ecosystem.config.js
@@ -234,11 +230,7 @@ auth.log
 socket.log
 
 # Test and development files
-*.test.js
-*.spec.js
 test-*.http
-*.test.json
-__tests__/
 test-results/
 
 # IDE and editor specific files
@@ -313,13 +305,11 @@ debug-output/
 debug-*/
 test-data/
 mock-data/
-fixtures/
 samples/
 
 # Package manager artifacts
 package-lock.json.bak
 yarn.lock.bak
-pnpm-lock.yaml
 
 # Development databases and local storage
 *.db-journal
@@ -329,7 +319,6 @@ user-data/
 
 # Runtime and process files
 *.pid
-*.lock
 pids/
 run/
 
@@ -359,5 +348,9 @@ test-validation-report-*.json
 test-connection-fix.js
 
 # Local database directory
-database/
-COMPREHENSIVE_ROADMAP.md
+
+# Stray empty lockfile (apps have their own)
+/crazy8s-game/package-lock.json
+
+# Browser automation output
+.playwright-mcp/
