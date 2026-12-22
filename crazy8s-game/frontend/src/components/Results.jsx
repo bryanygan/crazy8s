@@ -1,7 +1,19 @@
 import Dialog from './Dialog';
 
-const Results = ({ game, me, isHost, send, onLeave }) => {
+const Results = ({ game, me, isHost, send, onLeave, onNextGame }) => {
   const winner = game.tournament.winner;
+  const title = winner?.id === me ? 'You win!' : `${winner?.name} wins`;
+
+  if (game.isPublic) {
+    return (
+      <Dialog title={title}>
+        <p>{winner?.id === me ? 'You outlasted the whole table.' : 'Better luck next time.'}</p>
+        <button type="button" className="button" onClick={onNextGame}>Play again</button>
+        <button type="button" className="button button-quiet" onClick={onLeave}>Back to the start</button>
+      </Dialog>
+    );
+  }
+
   const votes = game.playAgainVoting;
   const voted = (id) => votes?.votedPlayers.some(p => p.id === id);
   const here = game.players.filter(p => p.isConnected);
@@ -12,7 +24,7 @@ const Results = ({ game, me, isHost, send, onLeave }) => {
   else if (waiting.length) status = `Waiting for ${new Intl.ListFormat('en').format(waiting.map(p => (p.id === me ? 'you' : p.name)))}.`;
 
   return (
-    <Dialog title={winner?.id === me ? 'You win!' : `${winner?.name} wins`}>
+    <Dialog title={title}>
       <p>Play again with the same people?</p>
       <p>{status}</p>
       {here.length > 1 && !voted(me) && (

@@ -134,45 +134,15 @@ The system simulates what happens when cards are played sequentially:
 // Turn 3: [2♥] → BLOCKED (no turn control after Turn 2)
 ```
 
-#### Turn Control Rules (2-Player)
+#### Turn Control Rules
 
-**Turn-Keeping Effects:**
-- **Jack**: Skips opponent → keeps turn
-- **Even Queens**: Double reverse cancels out → keeps turn
-- **Pure Jack Stacks**: Multiple Jacks → keeps turn
+You keep the turn only if it would come back to you, which is when `turnStepsFor` returns 0:
 
-**Turn-Passing Effects:**
-- **Odd Queens**: Single reverse → passes turn
-- **Normal Cards**: `3,4,5,6,7,9,10,King` → pass turn
-- **Draw Cards**: `Ace,2` → pass turn (after penalty)
-- **Wild Cards**: `8` → pass turn (after suit declaration)
+- **2 players**: the stack ends on a Jack or a Queen
+- **3 players**: it ends on 2 Jacks or a pair of Queens
+- **4 players**: it ends on 3 Jacks or a pair of Queens
 
-#### Algorithm Implementation
-```javascript
-simulateTurnControl(cardStack) {
-    // Special case: Pure Jack stacks in 2-player
-    if (isPureJackStack && is2PlayerGame) {
-        return true; // Always keep turn
-    }
-    
-    // Check what the stack ends with
-    const lastCard = cardStack[cardStack.length - 1];
-    
-    // If ends with turn-passing cards, turn passes
-    if (isNormalCard(lastCard) || isDrawCard(lastCard) || isWildCard(lastCard)) {
-        return false;
-    }
-    
-    // If ends with special cards, analyze the combination
-    const queenCount = countQueens(cardStack);
-    if (queenCount > 0) {
-        return (queenCount % 2 === 0); // Even = keep, odd = pass
-    }
-    
-    // Pure Jack effects
-    return hasJacks(cardStack);
-}
-```
+[RULES.md](../../RULES.md) has the full rules.
 
 ### Multi-Stage Validation System (`cardPlayLogic.js`)
 

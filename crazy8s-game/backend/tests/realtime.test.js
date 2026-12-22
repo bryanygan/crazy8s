@@ -3,14 +3,18 @@ const http = require('http');
 const { Server } = require('socket.io');
 const { io: connect } = require('socket.io-client');
 const attachGameServer = require('../src/realtime/gameServer');
+const { isDecent } = require('../src/realtime/strangers');
 
 let server, games, clients;
+
+const INSTANT = { slow: [0, 1], normal: [0, 1], fast: [0, 1] };
 
 const startServer = async (options = {}) => {
     server = http.createServer();
     games = attachGameServer(new Server(server), {
         tickMs: 20,
         createCooldownMs: 0,
+        showPlayMs: () => 0,
         ...options
     });
     await new Promise(resolve => server.listen(0, resolve));
@@ -282,9 +286,9 @@ describe('bad input', () => {
         const [host, guest] = await lobby(2);
         for (let i = 0; i < 10; i++) host.socket.emit('chat message', 'a'.repeat(5000));
         await waitFor(host, 'error');
-        const messages = got(guest, 'chat message');
+        const messages = got(guest, 'said');
         expect(messages.length).toBeLessThanOrEqual(5);
-        expect(messages[0]).toBe(`P1: ${'a'.repeat(200)}`);
+        expect(messages[0]).toEqual({ playerId: host.seat.playerId, name: 'P1', text: 'a'.repeat(200) });
     });
 
     test('a flood gets a connection closed', async () => {
@@ -344,7 +348,7 @@ describe('coming and going', () => {
     });
 
     test('leaving hands over the host, ends the token and frees the player', async () => {
-        await startServer({ absentGraceMs: 60000, absentMoveMs: 20 });
+        await startServer({ absentGraceMs: 60000, absentMoveMs: 20, botMoveMs: INSTANT });
         const [host, guest] = await started(2);
         const { token, gameId } = host.seat;
         host.socket.emit('leaveGame', {});
@@ -382,6 +386,179 @@ describe('coming and going', () => {
         const players = await started(2);
         players.forEach(p => p.socket.emit('leaveGame', {}));
         await until(() => games.rooms.size === 0, 'cleanup');
+    });
+});
+
+describe('playing with strangers', () => {
+    const quick = { matchWaitMs: 60, botMoveMs: INSTANT, eventBurst: 10000 };
+    const playNow = async (playerName = 'Me', extra = {}) => {
+        const client = await open();
+        client.socket.emit('quickPlay', { playerName, ...extra });
+        await until(() => client.state, 'public game');
+        return client;
+    };
+    const playing = (client) => until(() => client.state.gameState === 'playing', 'start');
+
+    test('one person alone can press Play now and finish a game against bots', async () => {
+        await startServer(quick);
+        const me = await playNow();
+        expect(me.state).toMatchObject({ isPublic: true, gameState: 'waiting' });
+        await playing(me);
+        expect(me.state.players.map(p => p.isBot)).toEqual([false, true, true, true]);
+        const game = gameOf(me);
+        const id = me.seat.playerId;
+        // Sends moves only when it is their turn, like a person would
+        await until(() => {
+            if (game.gameState === 'finished') return true;
+            if (!game.roundInProgress) {
+                game.startNextRound();
+                game.emitEvent('roundStarted', { round: game.currentRound });
+            }
+            const mine = game.getCurrentPlayer();
+            if (mine?.id === id) {
+                const card = mine.hand.find(c => (game.drawStack ? game.canCounterDraw(c) : game.isValidPlay(c, 'Hearts')));
+                if (card) me.socket.emit('playCard', { cards: [card], declaredSuit: 'Hearts' });
+                else me.socket.emit(game.pendingTurnPass === id ? 'passTurnAfterDraw' : 'drawCard', {});
+            }
+            return false;
+        }, 'finish', 25000);
+        await waitFor(me, 'tournamentFinished');
+    }, 30000);
+
+    test('people who press it together meet, and bots only fill the gaps', async () => {
+        await startServer({ ...quick, matchWaitMs: 300 });
+        const [a, b] = [await playNow('Ann'), await playNow('Ann')];
+        await playing(a);
+        expect(a.seat.gameId).toBe(b.seat.gameId);
+        expect(a.state.players.map(p => p.isBot)).toEqual([false, false, true, true]);
+        expect(a.state.players[1].name).toBe('Ann 2');
+    });
+
+    test('a full table starts at once', async () => {
+        await startServer({ ...quick, matchWaitMs: 60000 });
+        const people = [];
+        for (let i = 0; i < 4; i++) people.push(await playNow(`P${i}`));
+        await playing(people[0]);
+        expect(people[0].state.players.some(p => p.isBot)).toBe(false);
+        expect((await playNow('Late')).seat.gameId).not.toBe(people[0].seat.gameId);
+    });
+
+    test('nobody runs a public game, joins it by code or types freely in it', async () => {
+        await startServer({ ...quick, matchWaitMs: 60000 });
+        const me = await playNow();
+        for (const event of ['startGame', 'updateTimerSettings', 'addBot', 'removePlayer']) expect(await refused(me, event, {})).toMatch(/host/);
+        expect(await refused(await open(), 'joinGame', { gameId: me.seat.gameId, playerName: 'X' })).toBe('No game has that code');
+        expect(await refused(me, 'chat message', 'hello')).toMatch(/phrases/);
+        for (const junk of [99, -1, '0', {}, null]) me.socket.emit('phrase', junk);
+        me.socket.emit('phrase', 0);
+        await waitFor(me, 'said');
+        expect(got(me, 'said')).toEqual([{ playerId: me.seat.playerId, name: 'Me', text: 'Hello!' }]);
+    });
+
+    test('a bot takes over from somebody who leaves', async () => {
+        await startServer({ ...quick, matchWaitMs: 200 });
+        const [a, b] = [await playNow('Ann'), await playNow('Bo')];
+        await playing(b);
+        a.socket.emit('leaveGame', {});
+        await until(() => b.state.players[0].isBot, 'takeover');
+        await until(() => got(b, 'success').some(m => /Ann left, so a bot/.test(m)), 'notice');
+    });
+
+    test('people who keep leaving others mid-game have to wait', async () => {
+        await startServer({ ...quick, matchWaitMs: 100 });
+        const guest = 'guest-1234567890';
+        for (let i = 0; i < 2; i++) {
+            const [quitter, other] = [await playNow('Q', { guest }), await playNow('Other')];
+            await playing(other);
+            quitter.socket.emit('leaveGame', {});
+            await waitFor(quitter, 'leftGame');
+            other.socket.emit('leaveGame', {});
+            await waitFor(other, 'leftGame');
+        }
+        expect(await refused(await open(), 'quickPlay', { playerName: 'Q', guest })).toMatch(/again in \d+ seconds/);
+        await playNow('Somebody else');
+    });
+
+    test('leaving a table of bots costs nothing', async () => {
+        await startServer(quick);
+        for (let i = 0; i < 3; i++) {
+            const me = await playNow('Q', { guest: 'guest-1234567890' });
+            await playing(me);
+            me.socket.emit('leaveGame', {});
+            await waitFor(me, 'leftGame');
+        }
+        await until(() => games.rooms.size === 0, 'cleanup');
+    });
+
+    test('a bot covers for somebody who stops playing, until they say they are back', async () => {
+        await startServer({ ...quick, absentMoveMs: 20 });
+        const me = await playNow();
+        await playing(me);
+        const id = me.seat.playerId;
+        await until(() => {
+            if (gameOf(me).getCurrentPlayer()?.id === id && !me.state.idle.length) roomOf(me).turnStartedAt = 0;
+            return me.state.idle.includes(id);
+        }, 'idle');
+        me.socket.emit('imBack', {});
+        await until(() => !me.state.idle.length, 'back');
+    });
+
+    test('bots go at the slowest speed anybody at the table picked', async () => {
+        await startServer({ ...quick, matchWaitMs: 200, botMoveMs: { slow: [300, 300], normal: [200, 200], fast: [100, 100] } });
+        const [a, b] = [await playNow('Ann'), await playNow('Bo')];
+        a.socket.emit('botSpeed', { speed: 'fast' });
+        a.socket.emit('botSpeed', { speed: 'constructor' });
+        b.socket.emit('botSpeed', { speed: 'slow' });
+        await playing(b);
+        expect(roomOf(a).botDelay).toBe(300);
+        b.socket.emit('leaveGame', {});
+        await waitFor(b, 'leftGame');
+        roomOf(a).turnStartedAt = 0; // on to the next turn
+        await until(() => roomOf(a).botDelay === 100, 'the remaining choice');
+    });
+
+    test('rude names are refused, ordinary ones are not', async () => {
+        await startServer(quick);
+        const client = await open();
+        for (const playerName of ['sh1t', 'f.u.c.k', 'Hitler']) expect(await refused(client, 'quickPlay', { playerName })).toBe('Please pick a different name');
+        for (const name of ['Cassandra', 'Scunthorpe', 'Has Hit', 'Matsushita', 'José', '小明', 'J.R.']) expect([name, isDecent(name)]).toEqual([name, true]);
+    });
+});
+
+describe('private rooms', () => {
+    test('codes are short and forgive small letters', async () => {
+        await startServer();
+        const [host] = await lobby(1);
+        expect(host.seat.gameId).toMatch(/^[A-Z2-9]{5}$/);
+        const guest = await open();
+        guest.socket.emit('joinGame', { gameId: ` ${host.seat.gameId.toLowerCase()} `, playerName: 'Bo' });
+        await until(() => guest.state, 'join');
+        expect(guest.seat.gameId).toBe(host.seat.gameId);
+    });
+
+    test('codes cannot be guessed quickly', async () => {
+        await startServer({ eventBurst: 10000 });
+        const guesser = await open();
+        for (let i = 0; i < 12; i++) await refused(guesser, 'joinGame', { gameId: `XX${i}`, playerName: 'G' });
+        expect(got(guesser, 'error').at(-1)).toMatch(/Too many wrong codes/);
+    });
+
+    test('the host can add bots, remove players and play again', async () => {
+        await startServer({ botMoveMs: INSTANT });
+        const [host, guest] = await lobby(2);
+        host.socket.emit('removePlayer', { playerId: guest.seat.playerId });
+        await waitFor(guest, 'removed');
+        host.socket.emit('addBot', {});
+        await until(() => host.state.players.length === 2 && host.state.players[1].isBot, 'bot');
+        host.socket.emit('startGame', {});
+        await until(() => host.state.gameState === 'playing', 'start');
+        const game = gameOf(host);
+        game.players[0].hand = [];
+        game.markPlayerSafe(game.players[0]);
+        host.socket.emit('votePlayAgain', {});
+        await until(() => game.getPlayAgainVotingStatus().canStartGame, 'votes');
+        host.socket.emit('startNewGame', {});
+        await until(() => host.state.gameState === 'playing' && host.state.players.length === 2, 'new game');
     });
 });
 

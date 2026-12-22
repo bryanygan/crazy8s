@@ -27,3 +27,13 @@ test('only listed origins are allowed, and others do not cause a crash', async (
     const other = await request(app).get('/health').set('Origin', 'https://evil.example').expect(200);
     expect(other.headers['access-control-allow-origin']).toBeUndefined();
 });
+
+test('a wildcard origin allows subdomains and nothing else', () => {
+    const { toOrigin } = require('../src/app');
+    const previews = toOrigin('https://*.crazy8s.pages.dev');
+    expect(previews.test('https://my-branch.crazy8s.pages.dev')).toBe(true);
+    for (const origin of ['https://evil.com/.crazy8s.pages.dev', 'https://a.crazy8s.pages.dev.evil.com', 'http://a.crazy8s.pages.dev', 'https://acrazy8sxpagesxdev']) {
+        expect(previews.test(origin)).toBe(false);
+    }
+    expect(toOrigin('https://crazy8s.me')).toBe('https://crazy8s.me');
+});
