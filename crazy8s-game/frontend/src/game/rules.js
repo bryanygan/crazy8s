@@ -20,7 +20,7 @@ const canStart = (card, game) => {
 };
 
 // How many players the turn moves on by after these cards (0 = play again)
-const turnSteps = (stack, playersInRound) => {
+export const turnSteps = (stack, playersInRound) => {
   const last = stack.at(-1)?.rank;
   if (playersInRound === 2) return last === 'Jack' || last === 'Queen' ? 0 : 1;
   // Only the run at the end counts: anything before it was used up getting the turn back

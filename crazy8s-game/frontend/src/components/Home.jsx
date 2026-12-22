@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { CardFace } from './Card';
 import { SUITS } from '../game/cards';
 import { saveName, savedName } from '../utils/guest';
+import { hasLearned } from '../utils/learned';
 import { cleanCode, clearInvite, inviteCode } from '../utils/invite';
 
-const Home = ({ send, playNow }) => {
+const Home = ({ send, playNow, onLearn }) => {
   const [invite, setInvite] = useState(inviteCode);
   const [joining, setJoining] = useState(Boolean(invite));
   const [name, setName] = useState(savedName);
@@ -17,6 +18,11 @@ const Home = ({ send, playNow }) => {
     if (joining) send('joinGame', { playerName: name, gameId: cleanCode(code) });
     else if (e.nativeEvent.submitter?.value === 'private') send('createGame', { playerName: name });
     else playNow(name);
+  };
+
+  const learn = () => {
+    if (name.trim()) saveName(name.trim());
+    onLearn();
   };
 
   const stopJoining = () => {
@@ -52,6 +58,7 @@ const Home = ({ send, playNow }) => {
         ) : (
           <>
             <button type="submit" className="button">Play now</button>
+            {!hasLearned() && <button type="button" className="button button-line" onClick={learn}>Learn how to play</button>}
             <div className="home-friends">
               <h2>Play with friends</h2>
               <button type="submit" value="private" className="button button-line">Create a room</button>
@@ -59,6 +66,7 @@ const Home = ({ send, playNow }) => {
             </div>
           </>
         )}
+        {(invite || (!joining && hasLearned())) && <button type="button" className="button button-quiet" onClick={learn}>Learn how to play</button>}
       </form>
     </main>
   );

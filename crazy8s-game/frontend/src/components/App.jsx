@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useGame } from '../hooks/useGame';
 import { timerSettings, useSettings } from '../hooks/useSettings';
 import Home from './Home';
@@ -6,10 +6,13 @@ import Matching from './Matching';
 import Table from './Table';
 import Toasts from './Toasts';
 import WaitingRoom from './WaitingRoom';
+import Tutorial from '../tutorial/Tutorial';
+import { inviteCode } from '../utils/invite';
 
 const App = () => {
   const state = useGame();
   const [settings, changeSettings] = useSettings();
+  const [learning, setLearning] = useState(false);
   const { connected, rejoining, me, game, send, leave, playNow, toasts } = state;
   const inRoom = game?.gameState === 'waiting';
   const isHost = !game?.isPublic && game?.gameCreator === me;
@@ -23,8 +26,25 @@ const App = () => {
     if ('turnSeconds' in changes && isHost) send('updateTimerSettings', { timerSettings: timerSettings(changes.turnSeconds) });
   };
 
+  const stopLearning = () => setLearning(false);
+  const playAfterLearning = (name) => {
+    stopLearning();
+    playNow(name);
+  };
+
   let screen;
-  if (!connected || rejoining) {
+  if (learning && !game) {
+    // Runs in the browser, so a lost connection doesn't interrupt it
+    screen = (
+      <Tutorial
+        settings={settings}
+        onSettings={onSettings}
+        onPlay={connected && !inviteCode() ? playAfterLearning : null}
+        onLeave={stopLearning}
+        leaveLabel={inviteCode() ? 'Join your friends' : 'Go to the start page'}
+      />
+    );
+  } else if (!connected || rejoining) {
     screen = (
       <main className="page" role="status">
         <h1>{game || rejoining ? 'Getting you back to your game' : 'Connecting'}</h1>
@@ -32,7 +52,7 @@ const App = () => {
       </main>
     );
   } else if (!game) {
-    screen = <Home send={send} playNow={playNow} />;
+    screen = <Home send={send} playNow={playNow} onLearn={() => setLearning(true)} />;
   } else if (inRoom && game.isPublic) {
     screen = <Matching game={game} me={me} onLeave={leave} />;
   } else if (inRoom) {

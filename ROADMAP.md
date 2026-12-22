@@ -179,12 +179,13 @@ Use the **real table** and the **real rules** with scripted hands. About three m
 | 4. Skip and reverse | Plays a Jack and a Queen and sees whose turn is next |
 | 5. Attack and counter | Gets hit with a 2, counters it, sees the total grow |
 | 6. Stacking | Plays several cards of one rank together |
+| 7. One big turn | Plays two queens, then goes on with another rank |
 
-- [ ] Share one rules module between server, client and tutorial.
-- [ ] Offer it on first visit, add "Learn" to Home, and end with a game against bots.
-- [ ] Add one-time tips in a player's first real game, for people who skip the tutorial.
-- [ ] Add a one-screen rules reference available during a game.
-- [ ] Delete the old `src/tutorial/`.
+- [x] The tutorial uses the table's own rules, and a test plays random hands through the table and the server so they can't drift apart.
+- [x] Offer it on first visit, add "Learn" to Home, and end with a game against bots.
+- [x] Add one-time tips in a player's first real game, for people who skip the tutorial.
+- [x] Add a one-screen rules reference available during a game.
+- [x] Delete the old `src/tutorial/`.
 
 **Done when:** three people who have never played finish it unaided and can explain stacking and countering.
 
