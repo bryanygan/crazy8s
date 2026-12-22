@@ -15,3 +15,4 @@ const slot = (key) => ({
 
 export const session = slot('crazy8s_session');
 export const claim = slot('crazy8s_claim');
+export const kept = slot('crazy8s_kept'); // the claim that signing in turned into a saved game

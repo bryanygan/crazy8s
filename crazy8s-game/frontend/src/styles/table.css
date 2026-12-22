@@ -99,6 +99,8 @@
 @media (max-height: 620px) and (max-width: 899px) {
   .trail ol { display: none; }
   .table[data-coach] .seat-backs { display: none; }
+  /* Over the other players instead of the top card */
+  .tip { inset: auto 0 0; }
 }
 
 /* Room to sit around the table */
@@ -133,14 +135,14 @@
   .trail-move .card-corner { font-size: 26px; }
   .trail p { min-height: 2.6em; text-wrap: wrap; white-space: normal; }
   .centre { grid-area: centre; }
-  .hint { grid-area: hint; height: 96px; margin-top: 8px; font-size: 28px; line-height: 32px; text-align: left; white-space: normal; }
+  .hint { grid-area: hint; height: 96px; margin-top: 8px; font-size: min(28px, 2.4vw); line-height: 1.14; text-align: left; white-space: normal; }
   .hand { grid-area: hand; }
   .actions { grid-area: actions; align-self: end; grid-template-columns: 1fr; }
   .actions .button { min-height: 64px; font-size: 22px; }
 }
 
 /* Phones on their side */
-@media (max-height: 599px) and (min-width: 600px) {
+@media (max-height: 599px) and (min-width: 600px), (max-height: 480px) and (orientation: landscape) {
   .table {
     grid-template:
       'bar bar' auto
@@ -155,10 +157,12 @@
   .seats { grid-area: seats; }
   .seat-backs { display: none; }
   .trail { grid-area: trail; }
+  .tip { inset: 0 0 auto; }
   .coach { grid-area: 3 / 1 / 5 / 2; height: auto; }
   .trail ol { display: none; }
   .centre { grid-area: centre; }
-  .hint { grid-area: hint; align-self: center; }
+  /* As high as the buttons beside it, for one line or two */
+  .hint { display: grid; grid-area: hint; align-content: center; height: 44px; margin: 0; font-size: 18px; line-height: 21px; text-wrap: balance; white-space: normal; overflow-wrap: anywhere; }
   .actions { grid-area: actions; margin: 0; }
   .actions .button { min-height: 44px; }
   .hand { grid-area: hand; padding-top: 46px; }

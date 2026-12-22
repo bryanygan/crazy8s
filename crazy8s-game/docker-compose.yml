@@ -1,4 +1,9 @@
-version: "3.8"
+# The whole game on one computer, at http://localhost
+#
+#   docker compose up --build
+#
+# To try accounts too. Sign-in codes appear in the backend's log:
+#   ACCOUNTS_ENABLED=true docker compose --profile accounts up --build
 
 services:
   backend:
@@ -8,24 +13,10 @@ services:
     ports:
       - "3001:3001"
     environment:
-      - NODE_ENV=production
-      - PORT=3001
-      - JWT_SECRET=${JWT_SECRET:-change-this-secret-in-production}
-      - JWT_EXPIRE=7d
-      - DB_TYPE=${DB_TYPE:-none}
-      - CORS_ORIGIN=http://localhost
-      - CORS_CREDENTIALS=true
-      # PostgreSQL (used when DB_TYPE=postgresql)
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_NAME=crazy8s
-      - DB_USER=postgres
-      - DB_PASSWORD=${DB_PASSWORD:-postgres}
-      # MongoDB (used when DB_TYPE=mongodb)
-      - MONGODB_URI=mongodb://mongo:27017/crazy8s
-    depends_on:
-      postgres:
-        condition: service_healthy
+      CORS_ORIGIN: http://localhost
+      ACCOUNTS_ENABLED: ${ACCOUNTS_ENABLED:-false}
+      MONGODB_URI: mongodb://mongo:27017/crazy8s
+      EMAIL_TO_LOG: "true"
     restart: unless-stopped
 
   frontend:
@@ -40,20 +31,12 @@ services:
       - backend
     restart: unless-stopped
 
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      - POSTGRES_DB=crazy8s
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-postgres}
+  mongo:
+    image: mongo:8
+    profiles: [accounts]
     volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - accounts:/data/db
     restart: unless-stopped
 
 volumes:
-  pgdata:
+  accounts:

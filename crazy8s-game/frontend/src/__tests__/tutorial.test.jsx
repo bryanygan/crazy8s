@@ -45,7 +45,7 @@ test('the whole tutorial can be played through to the end', () => {
   render(<Tutorial settings={settings} onSettings={vi.fn()} onPlay={onPlay} onLeave={vi.fn()} leaveLabel="Home" />);
 
   LESSONS.forEach((lesson, i) => {
-    expect(screen.getByText(`Lesson ${i + 1} of ${LESSONS.length}`)).toBeInTheDocument();
+    expect(screen.getByText(`${i + 1} of ${LESSONS.length} · ${lesson.title}`)).toBeInTheDocument();
     for (const step of lesson.steps) {
       if (typeof step.say === 'string') expect(screen.getByText(step.say)).toBeInTheDocument();
       if (step.play) {
@@ -54,7 +54,7 @@ test('the whole tutorial can be played through to the end', () => {
         click(`Play ${cards.length} card${cards.length > 1 ? 's' : ''}`);
         if (step.play.startsWith('8')) click(/^Spades/);
       } else if (step.draw) click('Draw');
-      else if (step.bot) act(() => vi.advanceTimersByTime(2000));
+      else if (step.bot) act(() => vi.advanceTimersByTime(8000));
       else click('Next');
     }
   });
@@ -63,6 +63,21 @@ test('the whole tutorial can be played through to the end', () => {
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: ' Ann ' } });
   click('Play now');
   expect(onPlay).toHaveBeenCalledWith('Ann');
+  vi.useRealTimers();
+});
+
+test('a card that does not fit is explained, then the instruction comes back', () => {
+  vi.useFakeTimers();
+  render(<Tutorial settings={settings} onSettings={vi.fn()} onLeave={vi.fn()} leaveLabel="Home" />);
+  click('king of spades');
+  expect(screen.getByText(/^Needs a heart/)).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(3000));
+  expect(screen.getByText(LESSONS[0].steps[0].say)).toBeInTheDocument();
+  // While somebody else plays, the cards do nothing
+  click('6 of hearts');
+  click('Play 1 card');
+  click('king of spades');
+  expect(screen.getByText(LESSONS[0].steps[1].say)).toBeInTheDocument();
   vi.useRealTimers();
 });
 
@@ -82,12 +97,12 @@ describe('first game tips', () => {
 
   test('a tip shows once, and can be closed', () => {
     const { unmount } = setUp();
-    expect(screen.getByText(/^Cards with the same number/)).toBeInTheDocument();
+    expect(screen.getByText(/^Cards of the same rank/)).toBeInTheDocument();
     click('Got it');
-    expect(screen.queryByText(/^Cards with the same number/)).toBeNull();
+    expect(screen.queryByText(/^Cards of the same rank/)).toBeNull();
     unmount();
     setUp();
-    expect(screen.queryByText(/^Cards with the same number/)).toBeNull();
+    expect(screen.queryByText(/^Cards of the same rank/)).toBeNull();
   });
 
   test('there are none after the tutorial', () => {

@@ -56,6 +56,7 @@ const attachGameServer = (io, options = {}) => {
             moves: 0,
             turnStartedAt: Date.now(),
             turnPlayerId: null,
+            nextRoundAt: null,
             botDelay: 0,
             botTimer: null,
             emptySince: null
@@ -94,7 +95,8 @@ const attachGameServer = (io, options = {}) => {
             misses: 0, // turns in a row the clock ran out on
             guest: null,
             wasPerson: false, // somebody sat here, even if a bot plays for them now
-            accountId: null
+            accountId: null,
+            result: null // how saving the finished game went, for after a refresh
         };
         room.seats.set(playerId, seat);
         seatsByToken.set(seat.token, seat);
@@ -145,6 +147,9 @@ const attachGameServer = (io, options = {}) => {
         player(seat).isConnected = true;
         socket.join(room.game.id);
         socket.emit('seatAssigned', { gameId: room.game.id, playerId: seat.playerId, token: seat.token });
+        // The host may have left while nobody was there to take over
+        const host = room.seats.get(room.game.gameCreator);
+        if (!host || host.left) handOverHost(room);
     };
 
     const releaseSocket = (seat) => {
@@ -189,14 +194,18 @@ const attachGameServer = (io, options = {}) => {
     };
 
     const broadcast = (room) => {
+        const { game } = room;
+        // Hands go first, so nobody sees a new table with their old cards
+        room.seats.forEach(sendHand);
         io.to(room.game.id).emit('gameUpdate', {
             ...room.game.getGameState(),
             trail: room.trail,
             isPublic: room.isPublic,
-            startsIn: room.game.gameState === 'waiting' && room.startsAt ? Math.max(0, room.startsAt - Date.now()) : null,
+            startsIn: game.gameState === 'waiting' && room.startsAt ? Math.max(0, room.startsAt - Date.now()) : null,
+            nextRoundIn: game.gameState === 'playing' && !game.roundInProgress && room.nextRoundAt ? Math.max(0, room.nextRoundAt - Date.now()) : null,
+            turnSeconds: room.timer.enableTimer ? room.timer.timerDuration : 0,
             idle: [...room.seats.values()].filter(isIdle).map(seat => seat.playerId)
         });
-        room.seats.forEach(sendHand);
     };
 
     const sendVotes = (room) => {
@@ -237,6 +246,7 @@ const attachGameServer = (io, options = {}) => {
                 message: `${data.player.name} is safe!`
             });
         } else if (name === 'roundEnded') {
+            room.nextRoundAt = Date.now() + data.nextRoundStartsIn * 1000;
             everyone.emit('roundEnded', data);
         } else if (name === 'roundStarted') {
             room.trail = [];
@@ -289,11 +299,25 @@ const attachGameServer = (io, options = {}) => {
             }
         }
         for (const seat of people) {
-            seat.socket?.emit('resultSaved', { saved, claim: (saved && claims.get(seat.playerId)) || null });
+            seat.result = { saved, claim: (saved && claims.get(seat.playerId)) || null };
+            seat.socket?.emit('resultSaved', seat.result);
         }
     };
 
+    // Bots stop playing once nobody is watching. If everyone was already out or
+    // had walked out, the game still counts, and nobody won it.
+    const saveUnfinished = (room) => {
+        const isDone = (seat) => !seat.wasPerson || seat.left || player(seat).isEliminated;
+        if (room.game.gameState === 'playing' && [...room.seats.values()].every(isDone)) saveResults(room, null);
+    };
+
     // --- Turn clock ---
+
+    // Time to see the last play land before it is anyone's turn to think
+    const watchMs = (room) => {
+        const lastMove = room.trail.at(-1);
+        return lastMove?.type === 'played' ? config.showPlayMs(lastMove.cards.length) : 0;
+    };
 
     // Everyone at the table can choose, and the slowest choice wins. Bots get
     // one step quicker once every person is out of the round.
@@ -304,8 +328,7 @@ const attachGameServer = (io, options = {}) => {
         const inRound = room.game.playersInRound();
         const watching = !people.some(seat => inRound.some(p => p.id === seat.playerId));
         const [least, most] = config.botMoveMs[speeds[Math.min(2, slowest + (watching ? 1 : 0))]];
-        const lastMove = room.trail.at(-1);
-        return crypto.randomInt(least, most + 1) + (lastMove?.type === 'played' ? config.showPlayMs(lastMove.cards.length) : 0);
+        return crypto.randomInt(least, most + 1) + watchMs(room);
     };
 
     const resetTurn = (room) => {
@@ -325,7 +348,7 @@ const attachGameServer = (io, options = {}) => {
     const turnDeadline = (room) => {
         const seat = room.seats.get(room.turnPlayerId);
         const limits = [];
-        if (room.timer.enableTimer) limits.push(room.turnStartedAt + room.timer.timerDuration * 1000);
+        if (room.timer.enableTimer) limits.push(room.turnStartedAt + watchMs(room) + room.timer.timerDuration * 1000);
         if (seat.isBot) {
             limits.push(room.turnStartedAt + room.botDelay);
         } else if (seat.socket && isIdle(seat)) {
@@ -343,7 +366,8 @@ const attachGameServer = (io, options = {}) => {
         if (!isBeingPlayed(room)) return;
         // How long a bot will think is nobody's business
         const deadline = room.seats.get(room.turnPlayerId).isBot ? null : turnDeadline(room);
-        const timeLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const secondsLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        const timeLeft = secondsLeft !== null && room.timer.enableTimer ? Math.min(room.timer.timerDuration, secondsLeft) : secondsLeft;
         const isWarning = timeLeft !== null && timeLeft <= room.timer.timerWarningTime;
         io.to(room.game.id).emit('timerUpdate', { timeLeft, isWarning, total: room.timer.timerDuration });
     };
@@ -372,7 +396,10 @@ const attachGameServer = (io, options = {}) => {
 
     const begin = (room) => {
         const { game } = room;
-        [...room.seats.values()].filter(isGone).forEach(dropSeat);
+        const gone = [...room.seats.values()].filter(isGone);
+        // Check first, or a failed start would cost them their place
+        if (game.players.length - gone.length < 2) return { success: false, error: 'Wait for one more player, or add a bot' };
+        gone.forEach(dropSeat);
         const result = game.startGame();
         if (result.success) {
             const bots = game.players.filter(p => p.isBot).length;
@@ -393,7 +420,10 @@ const attachGameServer = (io, options = {}) => {
         const { game } = room;
 
         if (connectedSeats(room).length === 0) {
-            if (now - room.emptySince >= config.emptyGameTtlMs) removeRoom(room);
+            if (now - room.emptySince >= config.emptyGameTtlMs) {
+                saveUnfinished(room);
+                removeRoom(room);
+            }
             return; // paused until somebody comes back
         }
         if (room.isPublic && game.gameState === 'waiting' && now >= room.startsAt) return beginPublic(room);
@@ -436,7 +466,7 @@ const attachGameServer = (io, options = {}) => {
         const wrongCodes = new RateLimiter(10, 0.1); // too slow to guess your way into a private room
         const reports = new RateLimiter(5, 0.02);
         let ignored = 0;
-        let lastCreated = 0;
+        const creations = new RateLimiter(3, 1000 / Math.max(1, config.createCooldownMs)); // enough to change your mind
         const fail = (message) => socket.emit('error', message);
 
         const on = (event, handler) => {
@@ -475,9 +505,8 @@ const attachGameServer = (io, options = {}) => {
         };
 
         const mayCreate = () => {
-            if (Date.now() - lastCreated < config.createCooldownMs) return fail('Please wait a moment before creating another game') && false;
             if (rooms.size >= config.maxGames) return fail('The server is full right now. Please try again soon.') && false;
-            lastCreated = Date.now();
+            if (!creations.allow()) return fail('Please wait a moment before creating another game') && false;
             return true;
         };
 
@@ -520,8 +549,14 @@ const attachGameServer = (io, options = {}) => {
             const name = nameFor(data);
             if (!name || !mayCreate()) return;
             const seat = openRoom(name);
+            const { room } = seat;
+            if (data.timerSettings) room.timer = cleanTimerSettings(data.timerSettings);
             seatSocket(seat, socket);
-            broadcast(seat.room);
+            // Practice starts at once, against bots only
+            if (data.practice === true) {
+                while (room.game.players.length < MAX_PLAYERS) addBot(room);
+                begin(room);
+            } else broadcast(room);
         });
 
         on('quickPlay', (data) => {
@@ -573,7 +608,10 @@ const attachGameServer = (io, options = {}) => {
             socket.to(seat.room.game.id).emit('playerReconnected', { playerName: player(seat).name });
             broadcast(seat.room);
             sendClock(seat.room);
-            if (seat.room.game.gameState === 'finished') sendVotes(seat.room);
+            if (seat.room.game.gameState === 'finished') {
+                sendVotes(seat.room);
+                if (seat.result) socket.emit('resultSaved', seat.result);
+            }
         });
 
         onSeated('leaveGame', (seat, room) => {
@@ -596,8 +634,10 @@ const attachGameServer = (io, options = {}) => {
 
             if (connectedSeats(room).length === 0) {
                 // Keep it only if somebody who dropped out could still return
-                if ([...room.seats.values()].every(s => s.left || s.isBot)) removeRoom(room);
-                else room.emptySince = room.emptySince ?? Date.now();
+                if ([...room.seats.values()].every(s => s.left || s.isBot)) {
+                    saveUnfinished(room);
+                    removeRoom(room);
+                } else room.emptySince = room.emptySince ?? Date.now();
                 return;
             }
             if (wasHost) handOverHost(room);
@@ -646,6 +686,7 @@ const attachGameServer = (io, options = {}) => {
         onHost('updateTimerSettings', (seat, room, data) => {
             room.timer = cleanTimerSettings(data.timerSettings);
             if (isBeingPlayed(room)) resetTurn(room);
+            broadcast(room);
             socket.emit('success', 'Timer settings updated');
         });
 

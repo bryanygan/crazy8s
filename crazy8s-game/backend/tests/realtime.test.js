@@ -361,6 +361,92 @@ describe('coming and going', () => {
         await until(() => gameOf(guest).getCurrentPlayer()?.id === guest.seat.playerId || gameOf(guest).gameState === 'finished', 'autopilot');
     });
 
+    test('a room always has a host, even if the last one left while nobody was there', async () => {
+        await startServer({ lobbyGraceMs: 150 });
+        const [host, away] = await lobby(2);
+        const { gameId } = host.seat;
+        away.socket.disconnect();
+        await until(() => host.state.players[1].isConnected === false, 'dropped guest');
+        host.socket.emit('leaveGame', {});
+        await waitFor(host, 'leftGame');
+        const late = await open();
+        late.socket.emit('joinGame', { gameId, playerName: 'Late' });
+        await until(() => late.state?.players.length === 1, 'the dropped guest to lose their place');
+        expect(late.state.gameCreator).toBe(late.seat.playerId);
+    });
+
+    test('a start without enough people costs nobody their place', async () => {
+        await startServer();
+        const [host, guest] = await lobby(2);
+        guest.socket.disconnect();
+        await until(() => host.state.players[1].isConnected === false, 'dropped guest');
+        expect(await refused(host, 'startGame', {})).toMatch(/one more player/);
+        const back = await open();
+        back.socket.emit('rejoin', { token: guest.seat.token });
+        await until(() => back.state?.players.length === 2, 'return');
+    });
+
+    test('everyone knows the room\'s time limit, also a new host', async () => {
+        await startServer();
+        const host = await open();
+        host.socket.emit('createGame', { playerName: 'P1', timerSettings: { enableTimer: true, timerDuration: 120 } });
+        await until(() => host.state, 'game');
+        expect(host.state.turnSeconds).toBe(120);
+        const guest = await open();
+        guest.socket.emit('joinGame', { gameId: host.seat.gameId, playerName: 'P2' });
+        await until(() => guest.state, 'join');
+        host.socket.emit('updateTimerSettings', { timerSettings: { enableTimer: false } });
+        await until(() => guest.state.turnSeconds === 0, 'new limit');
+        host.socket.emit('leaveGame', {});
+        await until(() => guest.state.gameCreator === guest.seat.playerId, 'new host');
+        expect(guest.state.turnSeconds).toBe(0);
+    });
+
+    test('coming back between rounds shows how long is left', async () => {
+        await startServer();
+        const players = await started(3);
+        const game = gameOf(players[0]);
+        expect(players[0].state.nextRoundIn).toBeNull();
+        game.prepareNextRound();
+        game.emitEvent('roundEnded', { nextRoundStartsIn: 10 });
+        const back = await open();
+        back.socket.emit('rejoin', { token: players[1].seat.token });
+        await until(() => back.state, 'state');
+        expect(back.state.nextRoundIn).toBeGreaterThan(8000);
+        expect(back.state.nextRoundIn).toBeLessThanOrEqual(10000);
+    });
+
+    test('your cards arrive before the table they belong to', async () => {
+        await startServer();
+        const players = await started(2);
+        const mover = current(players);
+        mover.events.length = 0;
+        mover.socket.emit('drawCard', {});
+        await waitFor(mover, 'gameUpdate');
+        const names = mover.events.map(e => e.name);
+        expect(names.indexOf('handUpdate')).toBeGreaterThanOrEqual(0);
+        expect(names.indexOf('handUpdate')).toBeLessThan(names.indexOf('gameUpdate'));
+    });
+
+    test('the time to watch a play land is not taken from the next player', async () => {
+        await startServer({ showPlayMs: () => 5000 });
+        const players = await started(2);
+        const room = roomOf(players[0]);
+        const game = gameOf(players[0]);
+        const mover = current(players);
+        const [card] = game.getCurrentPlayer().hand;
+        game.discardPile.push({ ...card, id: 'same', rank: card.rank });
+        mover.socket.emit('playCard', { cards: [card], declaredSuit: 'Hearts' });
+        await until(() => room.trail.length, 'play');
+        const next = game.getCurrentPlayer().id;
+        room.turnStartedAt -= 62 * 1000; // past the limit, but not past the limit and the animation
+        await new Promise(resolve => setTimeout(resolve, 100));
+        expect(game.getCurrentPlayer().id).toBe(next);
+        expect(got(players[0], 'timerUpdate').every(t => t.timeLeft <= 60)).toBe(true);
+        room.turnStartedAt -= 4 * 1000;
+        await until(() => game.pendingTurnPass || game.getCurrentPlayer().id !== next || room.trail.length > 1, 'the clock to run out');
+    });
+
     test('dropped players lose their place in the lobby after a while', async () => {
         await startServer({ absentGraceMs: 30, lobbyGraceMs: 60 });
         const [host, guest] = await lobby(2);
@@ -432,6 +518,28 @@ describe('playing with strangers', () => {
         expect(a.seat.gameId).toBe(b.seat.gameId);
         expect(a.state.players.map(p => p.isBot)).toEqual([false, false, true, true]);
         expect(a.state.players[1].name).toBe('Ann 2');
+    });
+
+    test('you can cancel and press it again straight away, but not for ever', async () => {
+        await startServer({ ...quick, matchWaitMs: 60000, createCooldownMs: 60000 });
+        const me = await open();
+        for (let i = 0; i < 3; i++) {
+            me.events.length = 0;
+            me.socket.emit('quickPlay', { playerName: 'Me' });
+            await waitFor(me, 'seatAssigned');
+            me.socket.emit('leaveGame', {});
+            await waitFor(me, 'leftGame');
+        }
+        expect(await refused(me, 'quickPlay', { playerName: 'Me' })).toMatch(/wait a moment/);
+    });
+
+    test('practice is private, only against bots, starts at once and has no clock', async () => {
+        await startServer(quick);
+        const me = await open();
+        me.socket.emit('createGame', { playerName: 'Me', practice: true, timerSettings: { enableTimer: false } });
+        await until(() => me.state, 'practice');
+        expect(me.state).toMatchObject({ gameState: 'playing', isPublic: false, turnSeconds: 0 });
+        expect(me.state.players.map(p => p.isBot)).toEqual([false, true, true, true]);
     });
 
     test('a full table starts at once', async () => {
@@ -647,6 +755,34 @@ describe('results for accounts', () => {
         game.emitEvent('tournamentFinished', {});
         await told(other);
         expect(accounts.saved[0].map(row => [row.accountId, row.won])).toEqual([['account of ann', false], ['account of bo', false]]);
+    });
+
+    test('a game still counts if everyone was out and left before the bots finished', async () => {
+        const accounts = fakeAccounts();
+        await startServer({ ...quick, botMoveMs: { slow: [60000, 60000], normal: [60000, 60000], fast: [60000, 60000] }, accounts });
+        const people = await sitDown(['ann', 'bo']);
+        for (const p of people) {
+            gameOf(p).getPlayerById(p.seat.playerId).isEliminated = true;
+            gameOf(p).activePlayers = gameOf(p).activePlayers.filter(a => a.id !== p.seat.playerId);
+        }
+        people[0].socket.emit('leaveGame', {});
+        await waitFor(people[0], 'leftGame');
+        expect(accounts.saved).toEqual([]);
+        people[1].socket.emit('leaveGame', {});
+        await until(() => accounts.saved.length, 'save');
+        expect(accounts.saved).toHaveLength(1);
+        expect(accounts.saved[0].map(row => [row.accountId, row.won])).toEqual([['account of ann', false], ['account of bo', false]]);
+    });
+
+    test('a refresh after the game brings back how saving it went, only to that player', async () => {
+        await startServer({ ...quick, accounts: fakeAccounts() });
+        const [ann, guest] = await sitDown(['ann', null]);
+        win(ann);
+        const { claim } = await told(guest);
+        const back = await open();
+        back.socket.emit('rejoin', { token: guest.seat.token });
+        expect(await told(back)).toEqual({ saved: true, claim });
+        expect(got(ann, 'resultSaved')).toEqual([{ saved: true, claim: null }]);
     });
 
     test('signing in during a game counts, and signing out stops it', async () => {

@@ -18,12 +18,12 @@ const TIPS = [
   {
     id: 'stack',
     fits: ({ hand, playable }) => playable.some(card => card.rank !== '8' && hand.some(c => c.id !== card.id && c.rank === card.rank)),
-    text: () => 'Cards with the same number go together. Tap them all, then Play.'
+    text: () => 'Cards of the same rank go together. Tap them all, then Play.'
   },
   {
     id: 'eight',
     fits: ({ game, playable }) => !game.drawStack && playable.some(card => card.rank === '8'),
-    text: () => 'An 8 goes on anything, and you choose the next suit.'
+    text: () => 'An 8 fits on any suit, and you choose the next one.'
   }
 ];
 

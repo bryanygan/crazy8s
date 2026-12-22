@@ -9,6 +9,7 @@ export const fireConfetti = () => {
   function fireLeft(particleRatio, opts) {
     confetti({
       ...leftCornerDefaults,
+      disableForReducedMotion: true,
       ...opts,
       particleCount: Math.floor(count * particleRatio)
     });
@@ -19,6 +20,7 @@ export const fireConfetti = () => {
   function fireRight(particleRatio, opts) {
     confetti({
       ...rightCornerDefaults,
+      disableForReducedMotion: true,
       ...opts,
       particleCount: Math.floor(count * particleRatio)
     });

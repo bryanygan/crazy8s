@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Account from '../components/Account';
 import Results from '../components/Results';
 import { useAccount } from '../hooks/useAccount';
-import { claim, session } from '../utils/session';
+import { claim, kept, session } from '../utils/session';
 
 const ANN = { email: 'ann@example.com', name: 'Ann', stats: { played: 4, won: 3, streak: 2, bestStreak: 2 } };
 const send = vi.fn();
@@ -105,4 +105,22 @@ test.each([
   const game = { isPublic: true, players: [], tournament: { winner: { id: 'A', name: 'Ann' } } };
   render(<Results game={game} me="A" onAccount={vi.fn()} {...props} />);
   expect(screen.getByText(text)).toBeInTheDocument();
+});
+
+test('a refresh remembers which game was kept, signing out does not', async () => {
+  session.set('t1');
+  claim.set('c1');
+  let state;
+  const Peek = () => { state = useAccount({ available: true, send }); return null; };
+  answers['GET '] = [200, ANN];
+  answers['POST /session'] = [200, { token: 't1', account: ANN, kept: true }];
+  answers['DELETE /session'] = [200, {}];
+  const { unmount } = render(<Peek />);
+  await act(() => state.signIn('r1', '123456'));
+  unmount();
+  render(<Peek />);
+  expect(state.keptClaim).toBe('c1');
+  await act(() => state.signOut());
+  expect(state.keptClaim).toBeNull();
+  expect(kept.get()).toBeNull();
 });

@@ -36,7 +36,7 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
       {isHost && (
         <Choice
           label="Time per turn, for everyone"
-          value={settings.turnSeconds}
+          value={game.turnSeconds ?? settings.turnSeconds}
           options={TURN_LIMITS}
           onChange={(turnSeconds) => onSettings({ turnSeconds })}
         />
