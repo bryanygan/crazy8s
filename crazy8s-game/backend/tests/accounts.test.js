@@ -1,5 +1,6 @@
 // Runs against a real, throwaway MongoDB
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const express = require('express');
@@ -9,7 +10,8 @@ const connectDatabase = require('../src/accounts/database');
 const { createAccounts } = require('../src/accounts/accounts');
 const accountRoutes = require('../src/accounts/routes');
 const { mailerFrom } = require('../src/accounts/mail');
-const { save, restore } = require('../scripts/backup');
+const { save, restore, weekly, latest } = require('../scripts/backup');
+const { storageFrom } = require('../scripts/storage');
 
 let mongo, database, clock, sent, api;
 const HOUR = 60 * 60 * 1000;
@@ -274,4 +276,41 @@ test('a backup can be restored into an empty database, and nowhere else', async 
     expect((await signIn('ann@example.com')).account).toMatchObject({ name: 'Ann', stats: { played: 1, won: 1 } });
     await fresh.close();
     fs.rmSync(path.dirname(file), { recursive: true });
+});
+
+test('weekly backups go to private storage, and only the newest eight stay', async () => {
+    const files = new Map();
+    let broken = false;
+    const bucket = http.createServer((req, res) => {
+        const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+        const name = pathname.replace('/box/', '');
+        if (!/^AWS4-HMAC-SHA256 Credential=key/.test(req.headers.authorization)) return res.writeHead(403).end();
+        if (searchParams.has('list-type')) return res.end([...files.keys()].filter(key => key.startsWith(searchParams.get('prefix'))).map(key => `<Key>${key}</Key>`).join(''));
+        if (req.method === 'GET') return res.end(files.get(name));
+        if (req.method === 'DELETE') return res.writeHead(files.delete(name) ? 204 : 404).end();
+        const parts = [];
+        req.on('data', part => parts.push(part)).on('end', () => { files.set(name, broken ? Buffer.from('half') : Buffer.concat(parts)); res.end(); });
+    });
+    await new Promise(resolve => bucket.listen(0, resolve));
+    const storage = storageFrom({ BACKUP_ENDPOINT: `http://localhost:${bucket.address().port}`, BACKUP_BUCKET: 'box', BACKUP_KEY_ID: 'key', BACKUP_SECRET: 'secret', BACKUP_PATH_STYLE: 'true' });
+
+    await signIn('ann@example.com');
+    files.set('accounts/other/1.gz', Buffer.from('not ours'));
+    for (let week = 0; week < 10; week++) await weekly(database.db, storage, new Date(clock + week * 7 * 24 * HOUR));
+    const ours = () => [...files.keys()].filter(name => name.startsWith('accounts/test/'));
+    expect(ours()).toHaveLength(8);
+    expect(files.has('accounts/other/1.gz')).toBe(true);
+
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crazy8s-')), 'latest.gz');
+    expect((await latest(database.db, file, storage)).name).toBe(ours().at(-1));
+    const fresh = connectDatabase(mongo.getUri('from_storage'));
+    await fresh.ready;
+    expect(await restore(fresh.db, file)).toEqual({ accounts: 1, results: 0 });
+    await fresh.close();
+    fs.rmSync(path.dirname(file), { recursive: true });
+
+    broken = true;
+    await expect(weekly(database.db, storage, new Date(clock + 90 * 24 * HOUR))).rejects.toThrow(/intact/);
+    expect(ours()).toHaveLength(9); // nothing old was deleted
+    await new Promise(resolve => bucket.close(resolve));
 });

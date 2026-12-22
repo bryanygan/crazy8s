@@ -72,3 +72,16 @@ MONGODB_URI=... npm run backup -- restore backups/2026-12-22.gz   # into an empt
 ```
 
 The file holds email addresses, so keep it private. After a restore everybody has to sign in again.
+
+On Railway, the `backup` service runs `node scripts/backup.js weekly` every Monday. It puts a copy in a private bucket, checks that it arrived, and keeps the newest eight. To get the newest one back, with the same variables as that service:
+
+```bash
+npm run backup -- latest backups/latest.gz
+```
+
+| Variable | Meaning |
+|------|------|
+| `BACKUP_ENDPOINT`, `BACKUP_BUCKET` | Any S3-compatible storage |
+| `BACKUP_KEY_ID`, `BACKUP_SECRET` | Its credentials |
+| `BACKUP_REGION` | `auto` if not set |
+| `BACKUP_PATH_STYLE` | `true` if the storage wants the bucket's name in the path |
