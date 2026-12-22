@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import Broken from '../components/Broken';
+import Connecting from '../components/Connecting';
 
 const Bomb = ({ error }) => { throw error; };
 const failing = (stack) => Object.assign(new TypeError('x is undefined'), { stack });
@@ -23,4 +24,15 @@ test("a browser extension's error is not ours", async () => {
   reportProblem(failing('TypeError: x\n at chrome-extension://abc/content.js:1:1'));
   reportProblem(undefined);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test('waiting for a seat is not blamed on the connection', () => {
+  vi.useFakeTimers();
+  const { rerender } = render(<Connecting hasSeat connected onRetry={() => {}} />);
+  act(() => { vi.advanceTimersByTime(6000); });
+  expect(screen.getByRole('status')).toHaveTextContent('Getting you back to your game');
+  expect(screen.getByRole('status')).not.toHaveTextContent('connection');
+  rerender(<Connecting hasSeat onRetry={() => {}} />);
+  expect(screen.getByRole('status')).toHaveTextContent('Check your connection');
+  vi.useRealTimers();
 });

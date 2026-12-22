@@ -3,6 +3,7 @@
 // and find their seat where they left it.
 const logger = require('../utils/logger');
 
+const AT_ONCE = 20; // games fetched together. One by one, a full server takes too long
 const KEEP_MS = 15 * 60 * 1000; // nobody comes back to a game older than this
 
 const createHandover = (db, { lookForMs = 5 * 60 * 1000, everyMs = 1000, waitMs = 15 * 1000 } = {}) => {
@@ -21,17 +22,18 @@ const createHandover = (db, { lookForMs = 5 * 60 * 1000, everyMs = 1000, waitMs 
     const lookNow = async () => {
         const waiting = await games.find({ expiresAt: { $gt: new Date() } }, { projection: { isLast: 1 } }).toArray();
         let found = 0;
-        for (const { _id, isLast } of waiting) {
+        const pickUp = async ({ _id, isLast }) => {
             // Taking it out first means that no game is ever picked up twice
             const taken = await games.findOneAndDelete({ _id });
-            if (!taken || isLast) continue;
+            if (!taken || isLast) return;
             try {
                 restore(taken.data.buffer);
                 found++;
             } catch (error) {
                 logger.error('A game could not be picked up:', error);
             }
-        }
+        };
+        for (let i = 0; i < waiting.length; i += AT_ONCE) await Promise.all(waiting.slice(i, i + AT_ONCE).map(pickUp));
         // The old server is done, so nobody needs to wait any longer
         if (waiting.some(({ isLast }) => isLast)) lookUntil = 0;
         if (found) logger.info(`Picked up ${found} games from the last server`);
