@@ -1,0 +1,47 @@
+import { useState } from 'react';
+import Dialog from './Dialog';
+import Choice from './Choice';
+
+export const TURN_LIMITS = [[30, '30 sec'], [60, '1 min'], [120, '2 min'], [0, 'None']];
+
+const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
+  const [leaving, setLeaving] = useState(false);
+  if (leaving) {
+    return (
+      <Dialog title="Leave this game?" onClose={() => setLeaving(false)}>
+        <p>You can't come back to it. Your cards will be played for you.</p>
+        <button type="button" className="button" onClick={onLeave}>Leave game</button>
+        <button type="button" className="button button-quiet" onClick={() => setLeaving(false)}>Keep playing</button>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title="Menu" onClose={onClose}>
+      <Choice
+        label="Sort my cards"
+        value={settings.sort}
+        options={[['suit', 'By suit'], ['rank', 'By rank'], ['none', 'As dealt']]}
+        onChange={(sort) => onSettings({ sort })}
+      />
+      <Choice
+        label="Fade cards I can't play"
+        value={settings.showPlayable}
+        options={[[true, 'On'], [false, 'Off']]}
+        onChange={(showPlayable) => onSettings({ showPlayable })}
+      />
+      {isHost && (
+        <Choice
+          label="Time per turn, for everyone"
+          value={settings.turnSeconds}
+          options={TURN_LIMITS}
+          onChange={(turnSeconds) => onSettings({ turnSeconds })}
+        />
+      )}
+      <p className="menu-id">Game ID <strong>{game.gameId}</strong></p>
+      <button type="button" className="button" onClick={onClose}>Back to the game</button>
+      <button type="button" className="button button-quiet" onClick={() => setLeaving(true)}>Leave game</button>
+    </Dialog>
+  );
+};
+
+export default Menu;

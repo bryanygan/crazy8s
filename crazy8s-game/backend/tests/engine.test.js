@@ -17,6 +17,13 @@ const table = (playerCount, { hands = {}, top = card('5', 'Hearts'), turn = 0, d
     return game;
 };
 
+const lastMove = (game, id, cards, suit) => {
+    let move;
+    game.onEvent = (name, data) => { if (name === 'played') move = data; };
+    expect(game.playCard(id, cards, suit).success).toBe(true);
+    return { ...move, skipped: move.skipped.map(p => p.id) };
+};
+
 const stopTimers = (game) => clearTimeout(game.nextRoundTimer);
 
 // Plays any legal move for whoever's turn it is.
@@ -159,5 +166,28 @@ describe('turn order', () => {
         game.playCard('c', [last]);
         expect(game.getPlayerById('c').isSafe).toBe(true);
         expect(game.getCurrentPlayer().id).toBe('b');
+    });
+});
+
+describe('what players are told about a move', () => {
+    const spare = () => card('3', 'Clubs');
+    const J = card('Jack', 'Hearts'), Q = card('Queen', 'Hearts');
+
+    test.each([
+        ['Jack with 4 players', 4, [J], ['b'], false],
+        ['two Jacks with 4 players', 4, [J, card('Jack', 'Clubs')], ['b', 'c'], false],
+        ['two Jacks with 3 players', 3, [J, card('Jack', 'Clubs')], ['b', 'c'], false],
+        ['Jack with 2 players', 2, [J], ['b'], false],
+        ['Queen with 2 players', 2, [Q], ['b'], false],
+        ['Queen with 3 players', 3, [Q], [], true]
+    ])('%s', (_, count, cards, skipped, reversed) => {
+        const game = table(count, { hands: { a: [...cards, spare(), spare()] } });
+        expect(lastMove(game, 'a', cards)).toMatchObject({ skipped, reversed });
+    });
+
+    test('an Ace says how many cards the next player owes', () => {
+        const ace = card('Ace', 'Hearts');
+        const game = table(3, { hands: { a: [ace, spare()] } });
+        expect(lastMove(game, 'a', [ace])).toMatchObject({ owed: 4, skipped: [] });
     });
 });
