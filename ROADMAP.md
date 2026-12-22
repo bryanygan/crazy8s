@@ -166,8 +166,9 @@ Players sign in with a code sent by email, so there are no passwords, resets or 
 - [x] Record results on the server; exclude private and bot-only games from stats.
 - [x] Let a guest keep the game they just finished when they sign up.
 - [x] Test backup and restore for MongoDB (`npm run backup`).
-- [ ] Decide where backups are kept and how often they run.
-- [ ] Publish the privacy policy (Phase 6) before switching accounts on for everyone.
+- [x] Back up every week to a private Railway bucket, and keep eight weeks.
+- [ ] Switch the weekly backup on in production, together with accounts.
+- [ ] Release the privacy policy, with a working contact address, before switching accounts on for everyone.
 
 **Done when:** sign-in, stats and deletion all work on staging across a redeploy.
 
@@ -195,7 +196,8 @@ Use the **real table** and the **real rules** with scripted hands. About three m
 
 ### Phase 6: Open the doors
 
-- [ ] Privacy policy, terms and a contact address. Decide the minimum age; get proper advice if children may use it.
+- [x] Write a privacy policy (`/privacy`). Accounts are for people aged 16 or over.
+- [ ] Terms, and a mailbox behind privacy@crazy8s.me.
 - [ ] Error reporting, uptime alerts, and counts of games started, finished and abandoned.
 - [ ] Stop new games before a deploy and let running ones finish.
 - [ ] Load-test staging, record how many games one server handles, and set a limit with a friendly "server is full" message.
