@@ -1,8 +1,9 @@
-const Card = require('./Card');
-const Deck = require('./Deck');
-const Player = require('./Player');
 const { createDeck, shuffleDeck } = require('../utils/deck');
 const logger = require('../utils/logger');
+const crypto = require('crypto');
+
+const NEXT_ROUND_DELAY_MS = 10000;
+const MAX_DRAW_STACK = 200;
 
 class Game {
     constructor(playerIds, playerNames, creatorId = null) {
@@ -25,17 +26,21 @@ class Game {
         this.currentRound = 1;
         this.roundInProgress = false;
         this.gameCreator = creatorId || playerIds[0]; // Use provided creatorId or default to first player
-        this.safePlayerNotifications = new Set();
         this.playersWhoHaveDrawn = new Set();
         this.safePlayersThisRound = []; // Initialize to prevent undefined errors
         this.eliminatedThisRound = []; // Initialize to prevent undefined errors
-        this.autoPassTimers = new Map(); // Initialize auto-pass timers Map
         this.pendingTurnPass = null; // Initialize pending turn pass state
         this.playAgainVotes = new Set(); // Initialize play again votes
+        this.onEvent = null; // (name, data) => void, set by whoever is hosting the game
+    }
+
+    emitEvent(name, data = {}) {
+        if (typeof this.onEvent === 'function') this.onEvent(name, data);
     }
 
     generateGameId() {
-        return 'game_' + Math.random().toString(36).substr(2, 9);
+        const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+        return 'game_' + Array.from({ length: 9 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
     }
 
     initializePlayers(playerIds, playerNames) {
@@ -50,6 +55,10 @@ class Game {
     }
 
     startGame() {
+        if (this.gameState !== 'waiting') {
+            return { success: false, error: 'Game has already started' };
+        }
+
         if (this.players.length < 2 || this.players.length > 4) {
             return { 
                 success: false, 
@@ -78,6 +87,8 @@ class Game {
 
         // Set game state to playing and start
         this.gameState = 'playing';
+        this.roundInProgress = true;
+        this.tournamentStartTime = Date.now();
         this.currentPlayerIndex = 0;
         
         // Make sure activePlayers is properly set
@@ -232,9 +243,6 @@ class Game {
             logger.debug(`playCard called by ${playerId} with cards:`, cards);
         }
         
-        // Normalize input - ensure cards is always an array
-        const cardsToPlay = Array.isArray(cards) ? cards : [cards];
-        
         // Validate player exists first
         const player = this.getPlayerById(playerId);
         if (!player) {
@@ -271,25 +279,26 @@ class Game {
             };
         }
 
-        // Clear any pending turn pass when player makes a play
-        if (this.pendingTurnPass === playerId) {
-            this.pendingTurnPass = null;
-        }
-
-        this.playersWhoHaveDrawn.delete(playerId);
-
-        // Validate player has all the cards
-        for (const card of cardsToPlay) {
-            const cardIndex = this.findCardInHand(player.hand, card);
+        // Swap the client's description of each card for the real one in the
+        // player's hand. Client data is never trusted for rank or suit, and
+        // each held card can only be used once.
+        const remainingHand = [...player.hand];
+        const cardsToPlay = [];
+        for (const requested of Array.isArray(cards) ? cards : [cards]) {
+            const cardIndex = requested ? this.findCardInHand(remainingHand, requested) : -1;
             if (cardIndex === -1) {
                 return {
                     success: false,
                     error: 'You do not have this card'
                 };
             }
+            cardsToPlay.push(...remainingHand.splice(cardIndex, 1));
         }
 
-        // Enhanced card stack validation with turn logic
+        if (cardsToPlay.length === 0) {
+            return { success: false, error: 'No cards specified' };
+        }
+
         if (cardsToPlay.length > 1) {
             const stackValidation = this.validateCardStack(cardsToPlay);
             if (!stackValidation.isValid) {
@@ -300,35 +309,39 @@ class Game {
             }
         }
 
-        // Validate the play is legal using the first card
-        const bottomCard = cardsToPlay[0];
-        if (!this.isValidPlay(bottomCard, declaredSuit)) {
+        const hasWild = cardsToPlay.some(card => card.rank === '8');
+        if (hasWild && !['Hearts', 'Diamonds', 'Clubs', 'Spades'].includes(declaredSuit)) {
+            return { success: false, error: 'Choose a suit for your 8' };
+        }
+
+        // The whole stack is legal if its bottom card is
+        if (!this.isValidPlay(cardsToPlay[0], declaredSuit)) {
             return { 
                 success: false, 
                 error: 'Invalid card play' 
             };
         }
 
-        // Remove cards from player's hand
-        for (const card of cardsToPlay) {
-            const cardIndex = this.findCardInHand(player.hand, card);
-            if (cardIndex !== -1) {
-                player.hand.splice(cardIndex, 1);
-            }
+        // The play is legal: apply it
+        if (this.pendingTurnPass === playerId) {
+            this.pendingTurnPass = null;
         }
-
-        // Add cards to discard pile
+        this.playersWhoHaveDrawn.delete(playerId);
+        player.hand = remainingHand;
         this.discardPile.push(...cardsToPlay);
 
         // Handle multiple special card effects with proper turn management
-        const totalDrawEffect = this.handleMultipleSpecialCards(cardsToPlay, declaredSuit);
+        this.applyCardEffects(cardsToPlay, declaredSuit);
 
         // Check win condition - tournament safety logic
         if (player.hand.length === 0) {
             this.markPlayerSafe(player);
+
+            // They may have kept the turn (e.g. with a Jack) while going out
+            if (this.roundInProgress && this.activePlayers[this.currentPlayerIndex]?.isSafe) {
+                this.nextPlayer();
+            }
         }
-        // Note: We don't call nextPlayer() here anymore because 
-        // handleMultipleSpecialCards now manages turn control properly
 
         if (this.debugMode) {
             logger.debug('[DEBUG] playCard result:', {
@@ -441,53 +454,6 @@ class Game {
         }
 
         return false;
-    }
-
-    handleSpecialCard(card, declaredSuit = null) {
-        let drawEffect = 0;
-
-        switch (card.rank) {
-            case 'Jack': // Skip
-                // In tournament with 2 players left, Jack should keep turn (like 2-player game)
-                if (this.activePlayers.length === 2) {
-                    // In 2-player scenario, Jack keeps turn - don't advance
-                    if (this.debugMode) {
-                        logger.debug('[DEBUG] Jack in 2-player tournament: keeping turn');
-                    }
-                } else {
-                    // In 3+ player games, Jack skips the next player
-                    this.nextPlayer();
-                    if (this.debugMode) {
-                        logger.debug('[DEBUG] Jack in multiplayer: skipping next player');
-                    }
-                }
-                break;
-
-            case 'Queen': // Reverse
-                // Always reverse direction
-                this.direction *= -1;
-                // No implicit skip - turn advancement handled by caller
-                break;
-
-            case 'Ace': // Draw 4
-                drawEffect = 4;
-                break;
-
-            case '2': // Draw 2
-                drawEffect = 2;
-                break;
-
-            case '8': // Wild card
-                this.declaredSuit = declaredSuit;
-                break;
-
-            default:
-                // Clear declared suit for non-special cards
-                this.declaredSuit = null;
-                break;
-        }
-
-        return drawEffect;
     }
 
     // Enhanced card stack validation with turn simulation
@@ -614,428 +580,57 @@ class Game {
         return { isValid: true };
         }
 
-    // Simulate turn control for a card sequence
+    // Players who can still take a turn this round
+    playersInRound() {
+        return this.activePlayers.filter(p => !p.isSafe && !p.isEliminated);
+    }
+
+    // Would a player still have the turn after playing this sequence? Decides
+    // whether they may continue the stack with a different rank.
     simulateTurnControl(cardStack) {
         if (cardStack.length === 0) return true;
 
-        const playerCount = this.activePlayers.length;
-        
-        if (this.debugMode) {
-            logger.debug(`[DEBUG] simulateTurnControl: [${cardStack.map(c => c.rank + c.suit[0]).join(', ')}] with ${playerCount} players`);
-        }
-        
-        // Check if this is a pure Jack stack in a 2-player game
-        const isPureJackStack = cardStack.every(card => card.rank === 'Jack');
-        const is2PlayerGame = playerCount === 2;
-        
-        if (isPureJackStack && is2PlayerGame) {
-            if (this.debugMode) {
-                logger.debug('[DEBUG] Pure Jack stack in 2-player game - original player keeps turn');
-            }
-            return true; // Original player always keeps turn
-        }
-        
-        // CORRECTED LOGIC: Check what the stack ends with
-        // The final turn control is determined by the nature of the ending cards
-        
-        // Find the last card and check if it's a turn-passing type
-        const lastCard = cardStack[cardStack.length - 1];
-        const normalCardRanks = ['3', '4', '5', '6', '7', '9', '10', 'King'];
-        const drawCardRanks = ['2', 'Ace']; // These pass turn but have draw effects
-        const wildCardRanks = ['8']; // These pass turn but change suit
-        
-        // If stack ends with normal/draw/wild cards, turn passes regardless of earlier cards
-        if (normalCardRanks.includes(lastCard.rank) || 
-            drawCardRanks.includes(lastCard.rank) || 
-            wildCardRanks.includes(lastCard.rank)) {
-            if (this.debugMode) {
-                logger.debug(`[DEBUG] Stack ends with turn-passing card (${lastCard.rank}) - turn passes`);
-            }
-            return false;
-        }
-        
-        // If we reach here, stack ends with Jack or Queen - need to analyze the special card effects
-        
-        // Count Queens in the entire stack for even/odd logic
-        let queenCount = 0;
-        let jackCount = 0;
-        
-        for (const card of cardStack) {
-            if (card.rank === 'Queen') queenCount++;
-            if (card.rank === 'Jack') jackCount++;
-        }
-        
-        if (this.debugMode) {
-            logger.debug(`[DEBUG] Special cards in stack: Jacks=${jackCount}, Queens=${queenCount}`);
-        }
-        
-        if (is2PlayerGame) {
-            // 2-player logic for stacks ending with special cards
-            
-            if (queenCount > 0) {
-                // Queen logic: even count = keep turn, odd count = pass turn
-                const queenKeepsTurn = (queenCount % 2 === 0);
-                if (this.debugMode) {
-                    logger.debug(`[DEBUG] 2-player Queens: ${queenCount} -> ${queenKeepsTurn ? 'keep turn' : 'pass turn'}`);
-                }
-                return queenKeepsTurn;
-            }
-            
-            if (jackCount > 0) {
-                // Pure Jack effect (since no Queens and no normal cards at end)
-                if (this.debugMode) {
-                    logger.debug('[DEBUG] 2-player: Stack ends with Jack(s) -> keep turn');
-                }
-                return true;
-            }
-        } else {
-            // 3+ player logic: even Queens = keep turn, odd Queens = pass turn
-            if (queenCount > 0) {
-                const queenKeepsTurn = (queenCount % 2 === 0);
-                if (this.debugMode) {
-                    logger.debug(`[DEBUG] 3+ player Queens: ${queenCount} -> ${queenKeepsTurn ? 'keep turn' : 'pass turn'}`);
-                }
-                return queenKeepsTurn;
-            }
-            
-            if (jackCount > 0) {
-                // Pure Jack effect keeps turn
-                if (this.debugMode) {
-                    logger.debug('[DEBUG] 3+ player: Stack ends with Jack(s) -> keep turn');
-                }
-                return true;
-            }
-            
-            // No special cards at end of stack
-            if (this.debugMode) {
-                logger.debug('[DEBUG] 3+ player: No special cards at end -> pass turn');
-            }
-            return false;
-        }
-        
-        // Fallback
-        if (this.debugMode) {
-            logger.debug('[DEBUG] Fallback: pass turn');
-        }
-        return false;
+        const lastRank = cardStack[cardStack.length - 1].rank;
+        if (lastRank !== 'Jack' && lastRank !== 'Queen') return false;
+
+        // With two players a Jack or Queen always comes back to you
+        if (this.playersInRound().length === 2) return true;
+
+        // Otherwise an odd number of Queens hands the turn over
+        return cardStack.filter(card => card.rank === 'Queen').length % 2 === 0;
     }
 
-    getPlayableCardsAfterPenalty(drawnCards, playerId) {
-        const topCard = this.getTopDiscardCard();
-        if (!topCard) return drawnCards.map(card => this.cardToString(card));
+    // How many players the turn moves on by after these cards (0 = play again)
+    turnStepsFor(cards) {
+        const lastRank = cards[cards.length - 1].rank;
+        const skips = cards.filter(card => card.rank === 'Jack').length;
+        const playerCount = this.playersInRound().length;
 
-        const playableCards = [];
-        
-        logger.debug(`Checking post-penalty playability of ${drawnCards.length} drawn cards against top card: ${this.cardToString(topCard)}`);
-        logger.debug(`Draw stack after penalty: ${this.drawStack} (should be 0)`);
-        logger.debug(`Declared suit: ${this.declaredSuit || 'none'}`);
-        
-        for (const card of drawnCards) {
-            logger.debug(`Checking drawn card: ${this.cardToString(card)}`);
-            
-            // 8s are always playable (wild cards)
-            if (card.rank === '8') {
-                logger.debug('  8 is always playable (wild)');
-                playableCards.push(this.cardToString(card));
-                continue;
-            }
-            
-            // After penalty is paid, normal matching rules apply (no more draw stack)
-            const suitToMatch = this.declaredSuit || topCard.suit;
-            const matchesSuit = card.suit === suitToMatch;
-            const matchesRank = card.rank === topCard.rank;
-            
-            logger.debug(`  Suit to match: ${suitToMatch}`);
-            logger.debug(`  Matches suit: ${matchesSuit} (${card.suit} vs ${suitToMatch})`);
-            logger.debug(`  Matches rank: ${matchesRank} (${card.rank} vs ${topCard.rank})`);
-            
-            if (matchesSuit || matchesRank) {
-                logger.debug('  Matches suit or rank (normal play after penalty)');
-                playableCards.push(this.cardToString(card));
-            } else {
-                logger.debug('  No match');
-            }
+        if (playerCount === 2) {
+            return lastRank === 'Jack' || lastRank === 'Queen' ? 0 : 1;
         }
-        
-        logger.debug(`Post-penalty result: ${playableCards.length} playable cards: [${playableCards.join(', ')}]`);
-        return playableCards;
+
+        const endsWithNormalCard = !['Jack', 'Queen', 'Ace', '2', '8'].includes(lastRank);
+        if (endsWithNormalCard) return 1;
+
+        const steps = (skips + 1) % playerCount;
+        // Nobody can hand a draw penalty to themselves
+        if (steps === 0 && (lastRank === 'Ace' || lastRank === '2')) return 1;
+        return steps;
     }
 
-    // Fixed handleMultipleSpecialCards method for game.js
-    handleMultipleSpecialCards(cards, declaredSuit = null) {
-        logger.debug('Processing multiple special cards:', cards.map(c => `${c.rank} of ${c.suit}`));
-        
-        let totalDrawEffect = 0;
-        let hasWild = false;
-        
-        // Check if this is a pure Jack stack in a 2-player game
-        const isPureJackStack = cards.every(card => card.rank === 'Jack');
-        const is2PlayerGame = this.activePlayers.length === 2;
-        
-        if (isPureJackStack && is2PlayerGame) {
-            logger.debug('Pure Jack stack detected in 2-player game - original player keeps turn');
-            
-            // Process any draw effects and wild cards (though Jacks don't have these)
-            for (let i = 0; i < cards.length; i++) {
-                const card = cards[i];
-                
-                switch (card.rank) {
-                    case 'Ace':
-                        totalDrawEffect += 4;
-                        break;
-                    case '2':
-                        totalDrawEffect += 2;
-                        break;
-                    case '8':
-                        hasWild = true;
-                        break;
-                }
-            }
-            
-            // Apply draw effects if any
-            if (totalDrawEffect > 0) {
-                const MAX_DRAW_STACK = 200; // Cap to prevent extreme scenarios
-                const previousStack = this.drawStack;
-                this.drawStack = Math.min(this.drawStack + totalDrawEffect, MAX_DRAW_STACK);
-                
-                if (this.drawStack === MAX_DRAW_STACK && previousStack + totalDrawEffect > MAX_DRAW_STACK) {
-                    logger.debug(`Draw stack capped at maximum ${MAX_DRAW_STACK} cards (would have been ${previousStack + totalDrawEffect})`);
-                } else {
-                    logger.debug(`Added ${totalDrawEffect} to draw stack, total: ${this.drawStack}`);
-                }
-            }
+    // Apply direction, draw penalty, declared suit and turn movement for a play
+    applyCardEffects(cards, declaredSuit = null) {
+        const count = (rank) => cards.filter(card => card.rank === rank).length;
 
-            // Handle wild card suit declaration
-            if (hasWild && declaredSuit) {
-                this.declaredSuit = declaredSuit;
-                logger.debug(`Set declared suit to: ${declaredSuit}`);
-            } else if (!hasWild) {
-                this.declaredSuit = null;
-                logger.debug('Cleared declared suit (no wilds)');
-            }
+        // Work this out before anything changes
+        const steps = this.turnStepsFor(cards);
 
-            // For pure Jack stacks in 2-player games, original player always keeps turn
-            logger.debug('Pure Jack stack: Original player keeps turn');
-            // Don't change currentPlayerIndex - player keeps the turn
-            
-            return totalDrawEffect;
-        }
-        
-        // Original logic for non-pure-Jack stacks or multiplayer games
-        // Simulate turn progression to determine final turn control
-        const playerCount = this.activePlayers.length;
-        let tempDirection = this.direction; // Track direction changes
-        let totalSkips = 0; // Count total Jack skips
-        let totalReverses = 0; // Count total Queen reverses
-        let endsWithNormalCard = false; // Track if ends with normal card
-        
-        logger.debug(`Simulating turn progression (${playerCount} players, starting direction: ${tempDirection}):`);
+        if (count('Queen') % 2 === 1) this.direction *= -1;
+        this.drawStack = Math.min(this.drawStack + count('Ace') * 4 + count('2') * 2, MAX_DRAW_STACK);
+        this.declaredSuit = count('8') > 0 ? declaredSuit : null;
 
-        // Process each card in sequence for effects - DON'T call nextPlayer() here
-        for (let i = 0; i < cards.length; i++) {
-            const card = cards[i];
-            logger.debug(`  Processing card ${i + 1}/${cards.length}: ${card.rank} of ${card.suit}`);
-
-            switch (card.rank) {
-                case 'Jack': // Skip
-                    logger.debug('    Jack: Skip effect');
-                    totalSkips += 1;
-                    endsWithNormalCard = false;
-                    break;
-
-                case 'Queen': // Reverse
-                    logger.debug('    Queen: Reverse effect');
-                    totalReverses += 1;
-                    endsWithNormalCard = false;
-                    break;
-
-                case 'Ace': // Draw 4
-                    logger.debug('    Ace: +4 draw effect');
-                    totalDrawEffect += 4;
-                    endsWithNormalCard = false;
-                    break;
-
-                case '2': // Draw 2
-                    logger.debug('    2: +2 draw effect');
-                    totalDrawEffect += 2;
-                    endsWithNormalCard = false;
-                    break;
-
-                case '8': // Wild card
-                    logger.debug('    8: Wild card');
-                    hasWild = true;
-                    endsWithNormalCard = false;
-                    break;
-
-                default:
-                    // Normal cards
-                    logger.debug('    Normal card');
-                    endsWithNormalCard = true;
-                    break;
-            }
-        }
-
-        // Calculate final direction after all Queen reverses
-        if (totalReverses % 2 === 1) {
-            tempDirection *= -1;
-            logger.debug(`Applied ${totalReverses} reverses - direction is now ${tempDirection}`);
-        }
-
-        // Calculate final turn position
-        let finalPlayerIndex = 0; // Start with current player (index 0)
-
-        // Count active (non-safe, non-eliminated) players for Jack logic
-        const activePlayers = this.activePlayers.filter(p => !p.isSafe && !p.isEliminated);
-        const activePlayerCount = activePlayers.length;
-
-        logger.debug(`Total players: ${playerCount}, Active players: ${activePlayerCount}`);
-
-        if (playerCount === 2 || activePlayerCount === 2) {
-            // Corrected 2-player game logic
-            let shouldPassTurn;
-
-            // A stack ending in a normal/draw/wild card ALWAYS passes the turn
-            // Handle normal cards, draw cards, or wilds - these ALWAYS pass turn
-            if (endsWithNormalCard || totalDrawEffect > 0 || hasWild) {
-                shouldPassTurn = true;
-                logger.debug('2-player/2-active: Stack ends with normal/draw/wild card -> pass turn');
-            } else {
-                // Logic for stacks ending in only Jacks and/or Queens
-                // In 2-player games:
-                // - Jacks KEEP turn control (don't pass)
-                // - Queens PASS turn (reverses effectively pass in 2-player)
-                
-                // Jacks in 2-player games maintain turn control (they don't "skip" to next player)
-                const jacksKeepTurn = true; // Jacks always keep turn in 2-player games
-                
-                // Queens in 2-player games: odd number passes turn, even number keeps turn
-                const passFromReverses = (totalReverses % 2 === 1);
-
-                logger.debug(`2-player/2-active Jacks: ${totalSkips} jacks -> keep turn (2-player rule)`);
-                logger.debug(`2-player/2-active Queens: ${totalReverses} reverses -> ${passFromReverses ? 'pass turn' : 'keep turn'}`);
-
-                // In 2-player: only Queens matter for turn passing
-                // Jacks maintain turn, so only consider Queen effects
-                shouldPassTurn = passFromReverses;
-            }
-            
-            finalPlayerIndex = shouldPassTurn ? 1 : 0;
-            logger.debug(`2-player/2-active final result: ${shouldPassTurn ? 'pass turn' : 'keep turn'} (index ${finalPlayerIndex})`);
-            
-        } else {
-            // Multiplayer game logic (3+ players)
-            if (totalSkips > 0) {
-                // In multiplayer: each skip advances by 1, then +1 for normal turn
-                finalPlayerIndex = (0 + totalSkips + 1) % playerCount;
-                logger.debug(`Multiplayer: ${totalSkips} skips -> advance to index ${finalPlayerIndex}`);
-            } else if (endsWithNormalCard || totalDrawEffect > 0 || hasWild) {
-                // Normal cards, draw cards, or wilds pass the turn
-                finalPlayerIndex = (0 + tempDirection + playerCount) % playerCount;
-                logger.debug(`Multiplayer: Normal turn advancement -> index ${finalPlayerIndex}`);
-            } else {
-                // Only reverses with no other effects - just direction change and advance
-                finalPlayerIndex = (0 + tempDirection + playerCount) % playerCount;
-                logger.debug(`Multiplayer: Reverse only -> index ${finalPlayerIndex}`);
-            }
-        }
-
-        // Apply actual direction changes to the game
-        if (tempDirection !== this.direction) {
-            this.direction = tempDirection;
-            logger.debug(`Direction changed to: ${this.direction}`);
-        }
-
-        // Apply draw effects
-        if (totalDrawEffect > 0) {
-            const MAX_DRAW_STACK = 200; // Cap to prevent extreme scenarios
-            const previousStack = this.drawStack;
-            this.drawStack = Math.min(this.drawStack + totalDrawEffect, MAX_DRAW_STACK);
-            
-            if (this.drawStack === MAX_DRAW_STACK && previousStack + totalDrawEffect > MAX_DRAW_STACK) {
-                logger.debug(`Draw stack capped at maximum ${MAX_DRAW_STACK} cards (would have been ${previousStack + totalDrawEffect})`);
-            } else {
-                logger.debug(`Added ${totalDrawEffect} to draw stack, total: ${this.drawStack}`);
-            }
-        }
-
-        // Handle wild card suit declaration
-        if (hasWild && declaredSuit) {
-            this.declaredSuit = declaredSuit;
-            logger.debug(`Set declared suit to: ${declaredSuit}`);
-        } else if (!hasWild) {
-            // Clear declared suit if no wilds in the stack
-            this.declaredSuit = null;
-            logger.debug('Cleared declared suit (no wilds)');
-        }
-
-        // Check if stack ends with penalty cards
-        const lastCard = cards[cards.length - 1];
-        const endsWithPenaltyCard = (lastCard.rank === 'Ace' || lastCard.rank === '2');
-        
-        // Set the final player - KEY FIX FOR NORMAL CARD LOGIC
-        if (endsWithNormalCard) {
-            // If stack ends with normal cards, always pass turn regardless of special card effects
-            logger.debug('Stack ends with normal cards -> turn passes to next player');
-            const currentIndex = this.currentPlayerIndex;
-            const targetIndex = (currentIndex + this.direction + playerCount) % playerCount;
-            this.currentPlayerIndex = targetIndex;
-            
-            // Ensure we advance to a valid player (skip safe/eliminated players)
-            let attempts = 0;
-            while (attempts < this.activePlayers.length) {
-                const targetPlayer = this.activePlayers[this.currentPlayerIndex];
-                if (targetPlayer && !targetPlayer.isSafe && !targetPlayer.isEliminated) {
-                    logger.debug(`Turn advanced to index ${this.currentPlayerIndex}: ${targetPlayer.name} (valid player)`);
-                    break;
-                }
-
-                // Move to next player in current direction
-                this.currentPlayerIndex = (this.currentPlayerIndex + this.direction + playerCount) % playerCount;
-                attempts++;
-            }
-        } else if (finalPlayerIndex === 0 && !endsWithPenaltyCard) {
-            logger.debug('Turn control maintained - staying with current player (stack ends with special cards)');
-            // Don't change currentPlayerIndex - player keeps the turn
-        } else {
-            // Either normal advancement OR stack ends with penalty cards
-            let targetIndex;
-            
-            if (finalPlayerIndex === 0 && endsWithPenaltyCard) {
-                // Player maintained turn control through special cards, but stack ends with penalty cards
-                // Pass turn to next player in current direction
-                const currentIndex = this.currentPlayerIndex;
-                targetIndex = (currentIndex + this.direction + playerCount) % playerCount;
-                logger.debug('Turn control maintained through specials, but stack ends with penalty cards -> pass to next player');
-            } else {
-                // Normal advancement based on turn control calculation
-                const currentIndex = this.currentPlayerIndex;
-                targetIndex = (currentIndex + finalPlayerIndex) % playerCount;
-                logger.debug('Normal turn advancement based on special card effects');
-            }
-            
-            // Set the target index and then find the next valid (non-safe, non-eliminated) player
-            this.currentPlayerIndex = targetIndex;
-            
-            // Ensure we advance to a valid player (skip safe/eliminated players)
-            let attempts = 0;
-            while (attempts < this.activePlayers.length) {
-                const targetPlayer = this.activePlayers[this.currentPlayerIndex];
-                if (targetPlayer && !targetPlayer.isSafe && !targetPlayer.isEliminated) {
-                    logger.debug(`Turn advanced to index ${this.currentPlayerIndex}: ${targetPlayer.name} (valid player)`);
-                    break;
-                }
-
-                // Move to next player in current direction
-                this.currentPlayerIndex = (this.currentPlayerIndex + this.direction + this.activePlayers.length) % this.activePlayers.length;
-                attempts++;
-                logger.debug(`Skipping safe/eliminated player, trying index ${this.currentPlayerIndex}`);
-            }
-        }
-
-        logger.debug(`Final game state: Player ${this.currentPlayerIndex} (${this.getCurrentPlayer()?.name}) has the turn`);
-        logger.debug(`Draw stack: ${this.drawStack} cards waiting for ${this.getCurrentPlayer()?.name}`);
-
-        return totalDrawEffect;
+        for (let i = 0; i < steps; i++) this.nextPlayer();
     }
 
     // Enhanced drawCards method that doesn't automatically advance turn
@@ -1207,108 +802,6 @@ class Game {
         return result;
     }
 
-    // New method to get playable cards from drawn cards
-    getPlayableDrawnCards(drawnCards, playerId) {
-        const topCard = this.getTopDiscardCard();
-        if (!topCard) return drawnCards.map(card => this.cardToString(card)); // All cards playable if no top card
-
-        const playableCards = [];
-        
-        for (const card of drawnCards) {
-            // Special handling for 8s - they're always playable (wild cards)
-            if (card.rank === '8') {
-            playableCards.push(this.cardToString(card));
-            continue;
-            }
-            
-            // For other cards, use the standard validation but skip suit declaration requirement
-            if (this.isValidPlay(card)) {
-            playableCards.push(this.cardToString(card));
-            }
-        }
-
-        return playableCards;
-        }
-
-    // New method to play a specific drawn card
-    playDrawnCard(playerId, card, declaredSuit = null) {
-        const player = this.getPlayerById(playerId);
-        if (!player) {
-            return { 
-                success: false, 
-                error: 'Player not found' 
-            };
-        }
-
-        // Validate it's the player's turn and they have pending turn pass
-        const currentPlayer = this.getCurrentPlayer();
-        if (!currentPlayer || currentPlayer.id !== playerId) {
-            return { 
-                success: false, 
-                error: 'Not your turn' 
-            };
-        }
-
-        if (this.pendingTurnPass !== playerId) {
-            return {
-                success: false,
-                error: 'No pending card play available'
-            };
-        }
-
-        // Validate player has the card
-        const cardIndex = this.findCardInHand(player.hand, card);
-        if (cardIndex === -1) {
-            return {
-                success: false,
-                error: 'You do not have this card'
-            };
-        }
-
-        // Validate the play is legal
-        if (!this.isValidPlay(card, declaredSuit)) {
-            return { 
-                success: false, 
-                error: 'Invalid card play' 
-            };
-        }
-
-        // Remove card from player's hand
-        player.hand.splice(cardIndex, 1);
-
-        // Add card to discard pile
-        this.discardPile.push(card);
-
-        // Handle special card effects
-        const drawEffect = this.handleSpecialCard(card, declaredSuit);
-        if (drawEffect > 0) {
-            const MAX_DRAW_STACK = 200; // Cap to prevent extreme scenarios
-            const previousStack = this.drawStack;
-            this.drawStack = Math.min(this.drawStack + drawEffect, MAX_DRAW_STACK);
-            
-            if (this.drawStack === MAX_DRAW_STACK && previousStack + drawEffect > MAX_DRAW_STACK) {
-                logger.debug(`Draw stack capped at maximum ${MAX_DRAW_STACK} cards (would have been ${previousStack + drawEffect})`);
-            }
-        }
-
-        // Clear pending turn pass
-        this.pendingTurnPass = null;
-
-        // Check win condition - tournament safety logic
-        if (player.hand.length === 0) {
-            this.markPlayerSafe(player);
-        } else {
-            this.nextPlayer();
-        }
-
-        return {
-            success: true,
-            message: `Played ${card.rank} of ${card.suit}${card.rank === '8' && declaredSuit ? ` and declared ${declaredSuit}` : ''}`,
-            cardsPlayed: [this.cardToString(card)],
-            gameState: this.getGameState()
-        };
-    }
-
     // New method to pass turn after drawing
     passTurnAfterDraw(playerId) {
         const player = this.getPlayerById(playerId);
@@ -1336,7 +829,6 @@ class Game {
         }
 
         // Clear pending turn pass and advance to next player
-        this.cancelAutoPass(playerId);
         this.pendingTurnPass = null;
         this.playersWhoHaveDrawn.delete(playerId); // Clear draw tracking
         this.nextPlayer();
@@ -1436,6 +928,7 @@ class Game {
         this.safePlayersThisRound.push(player);
         
         logger.debug(`${player.name} is now safe and advances to next round!`);
+        this.emitEvent('playerSafe', { player });
         this.checkRoundEnd();
     }
 
@@ -1487,10 +980,18 @@ class Game {
         // Update active players
         this.activePlayers = this.activePlayers.filter(p => !p.isEliminated);
         
+        const summary = {
+            round: this.currentRound,
+            safePlayers: this.safePlayersThisRound.map(p => p.name),
+            eliminatedPlayers: this.eliminatedThisRound.map(p => p.name)
+        };
+
         if (this.activePlayers.length <= 1) {
             this.endTournament();
+            this.emitEvent('tournamentFinished', summary);
         } else {
             this.prepareNextRound();
+            this.emitEvent('roundEnded', { ...summary, nextRoundStartsIn: NEXT_ROUND_DELAY_MS / 1000 });
         }
     }
 
@@ -1508,7 +1009,8 @@ class Game {
         // 10-second delay before auto-starting next round (gives time for manual start)
         this.nextRoundTimer = setTimeout(() => {
             this.startNextRound();
-        }, 10000);
+            this.emitEvent('roundStarted', { round: this.currentRound });
+        }, NEXT_ROUND_DELAY_MS);
     }
 
     // Manual start next round (can be called by safe players)
@@ -1563,6 +1065,10 @@ class Game {
     }
 
     startNextRound() {
+        clearTimeout(this.nextRoundTimer);
+        this.nextRoundTimer = null;
+        this.roundNumber = this.currentRound;
+
         logger.debug(`Starting round ${this.currentRound}...`);
         
         // Reset round-specific data
@@ -1570,18 +1076,12 @@ class Game {
         this.eliminatedThisRound = [];
         this.roundInProgress = true;
         
-        // Reset player states for active players only - but preserve safety status
+        // Being safe only lasts for the round it was earned in
         this.activePlayers.forEach(player => {
-            // Only reset isSafe for players who were NOT safe in previous round
-            // Safe players keep their isSafe = true status
-            if (!player.isSafe) {
-                player.isSafe = false; // This is redundant but kept for clarity
-            }
+            player.isSafe = false;
             player.hand = [];
         });
-        
-        // Keep safe players in the safeePlayers array - don't reset it
-        // this.safeePlayers = []; // ❌ Don't reset this - safe players should persist
+        this.safeePlayers = [];
         this.drawStack = 0;
         this.declaredSuit = null;
         this.direction = 1;
@@ -1660,58 +1160,6 @@ class Game {
         };
     }
 
-    endRound() {
-        // Update active players (remove eliminated)
-        this.activePlayers = this.activePlayers.filter(p => !p.isEliminated);
-
-        if (this.activePlayers.length <= 1) {
-            // Tournament over
-            this.gameState = 'finished';
-            return;
-        }
-
-        // Start new round
-        this.roundNumber++;
-        this.startNewRound();
-    }
-
-    startNewRound() {
-        // Clear any existing auto pass timers
-        for (const timer of this.autoPassTimers.values()) {
-            clearTimeout(timer);
-        }
-        this.autoPassTimers.clear();
-
-        // Reset player states
-        this.activePlayers.forEach(player => {
-            player.isSafe = false;
-            player.hand = [];
-        });
-
-        this.safeePlayers = [];
-        this.drawStack = 0;
-        this.declaredSuit = null;
-        this.direction = 1;
-        this.currentPlayerIndex = 0;
-        this.pendingTurnPass = null;
-        this.playersWhoHaveDrawn.clear();
-
-        // Create new deck and deal cards
-        this.deck = createDeck();
-        this.deck = shuffleDeck(this.deck);
-        this.drawPile = [...this.deck];
-        this.discardPile = [];
-
-        // Deal cards only to active players
-        this.dealCardsToActivePlayers();
-
-        // Start discard pile
-        if (this.drawPile.length > 0) {
-            const firstCard = this.drawPile.pop();
-            this.discardPile.push(firstCard);
-        }
-    }
-
     dealCardsToActivePlayers() {
         const cardsPerPlayer = 8;
         
@@ -1752,28 +1200,6 @@ class Game {
         }
 
         return false;
-    }
-
-    scheduleAutoPass(playerId, delay = 5000) {
-        this.cancelAutoPass(playerId);
-        const timer = setTimeout(() => {
-            if (this.pendingTurnPass === playerId && !this.playerHasPlayableCard(playerId)) {
-                const result = this.passTurnAfterDraw(playerId);
-                if (result.success && typeof this.onAutoPass === 'function') {
-                    this.onAutoPass(playerId);
-                }
-            }
-            this.autoPassTimers.delete(playerId);
-        }, delay);
-        this.autoPassTimers.set(playerId, timer);
-    }
-
-    cancelAutoPass(playerId) {
-        const timer = this.autoPassTimers.get(playerId);
-        if (timer) {
-            clearTimeout(timer);
-            this.autoPassTimers.delete(playerId);
-        }
     }
 
     findCardInHand(hand, targetCard) {
@@ -1861,13 +1287,7 @@ class Game {
             clearTimeout(this.nextRoundTimer);
             this.nextRoundTimer = null;
         }
-        
 
-        // Clear any existing auto pass timers
-        for (const timer of this.autoPassTimers.values()) {
-            clearTimeout(timer);
-        }
-        this.autoPassTimers.clear();
 
         logger.debug(`Game properties reset`);
 
