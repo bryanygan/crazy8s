@@ -169,6 +169,56 @@ describe('turn order', () => {
     });
 });
 
+describe('stacking a different rank', () => {
+    const J = (n) => ['Spades', 'Clubs', 'Hearts', 'Diamonds'].slice(-n).map(suit => card('Jack', suit)); // ends on a diamond
+    const seven = card('7', 'Diamonds'), otherSeven = card('7', 'Spades');
+    const spare = card('3', 'Clubs');
+    const play = (players, cards, suit) => {
+        const game = table(players, { top: card('2', cards[0].suit), hands: { a: [...cards, spare] } });
+        return { ...game.playCard('a', cards, suit), next: game.getCurrentPlayer().id, game };
+    };
+
+    test.each([[2, 1], [3, 2], [4, 3]])('with %i players it takes %i Jack(s) to get the turn back', (players, needed) => {
+        for (let jacks = 1; jacks <= needed; jacks++) {
+            const result = play(players, [...J(jacks), seven, otherSeven]);
+            expect([jacks, result.success]).toEqual([jacks, jacks === needed]);
+        }
+        expect(play(players, J(needed)).next).toBe('a');
+        // The 7s are an ordinary turn, so the next player follows
+        expect(play(players, [...J(needed), seven, otherSeven]).next).toBe('b');
+    });
+
+    test('one Jack too many hands the turn on again', () => {
+        expect(play(3, [...J(3), seven]).success).toBe(false);
+        expect(play(4, [...J(4), seven]).success).toBe(false);
+    });
+
+    test('only players still in the round count', () => {
+        const cards = [...J(1), seven];
+        const game = table(4, { hands: { a: [...cards, spare] }, top: card('2', 'Diamonds') });
+        game.markPlayerSafe(game.getPlayerById('b'));
+        game.markPlayerSafe(game.getPlayerById('c'));
+        expect(game.playCard('a', cards).success).toBe(true);
+    });
+
+    test('an 8 needs the turn back too, and then ends it', () => {
+        const eight = card('8', 'Clubs');
+        expect(play(4, [...J(1), eight], 'Hearts').success).toBe(false);
+        expect(play(4, [...J(3), eight], 'Hearts')).toMatchObject({ success: true, next: 'b' });
+    });
+
+    test('Queens only give the turn back with 2 players', () => {
+        const queens = [card('Queen', 'Hearts'), card('Queen', 'Diamonds')];
+        expect(play(2, [...queens, seven]).success).toBe(true);
+        expect(play(3, [...queens, seven]).success).toBe(false);
+        expect(play(3, queens).next).toBe('b');
+    });
+
+    test('a Queen after enough Jacks reverses as usual', () => {
+        expect(play(4, [...J(3), card('Queen', 'Diamonds')])).toMatchObject({ success: true, next: 'd' });
+    });
+});
+
 describe('what players are told about a move', () => {
     const spare = () => card('3', 'Clubs');
     const J = card('Jack', 'Hearts'), Q = card('Queen', 'Hearts');

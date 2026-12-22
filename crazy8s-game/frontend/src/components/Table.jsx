@@ -46,7 +46,7 @@ const Table = ({ state, isHost, settings, onSettings }) => {
   const myself = game.players.find(p => p.id === me);
   const between = game.gameState === 'playing' && !game.tournament.roundInProgress;
   const lastMove = game.trail?.at(-1)?.id;
-  const { flying, land, pile, suit, trail } = useLanding(game);
+  const { flying, land, top, suit, trail } = useLanding(game);
   useRoomColour(suit);
   const tableRef = useRef(null);
   const launchedRef = useRef(null); // where my last cards left my hand
@@ -128,8 +128,8 @@ const Table = ({ state, isHost, settings, onSettings }) => {
           <button type="button" className="draw-pile" disabled={!myTurn || mustDecide} onClick={drawOrPass} aria-label="Draw from the pile">
             <span>{game.drawStack ? `+${game.drawStack}` : ''}</span>
           </button>
-          <span className="top-card" role="img" aria-label={`Top card, ${cardName(pile.at(-1))}. Suit in play, ${suit.toLowerCase()}`}>
-            {pile.map(card => <span key={card.key} style={{ rotate: `${card.tilt}deg` }}><CardFace card={card} /></span>)}
+          <span className="top-card" role="img" aria-label={`Top card, ${cardName(top)}. Suit in play, ${suit.toLowerCase()}`}>
+            <CardFace card={top} />
           </span>
           {clock?.timeLeft != null && <p className="seconds" data-low={clock.isWarning || undefined}>{clock.timeLeft}<span className="sr-only"> seconds left</span></p>}
         </div>

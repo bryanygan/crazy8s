@@ -19,13 +19,18 @@ const canStart = (card, game) => {
   return card.rank === '8' || card.rank === top.rank || card.suit === suitInPlay(game);
 };
 
-// Would you still have the turn after playing these?
-export const keepsTurn = (stack, playersInRound) => {
+// How many players the turn moves on by after these cards (0 = play again)
+const turnSteps = (stack, playersInRound) => {
   const last = stack.at(-1)?.rank;
-  if (last !== 'Jack' && last !== 'Queen') return false;
-  if (playersInRound === 2) return true;
-  return stack.filter(card => card.rank === 'Queen').length % 2 === 0;
+  if (playersInRound === 2) return last === 'Jack' || last === 'Queen' ? 0 : 1;
+  if (last !== 'Jack') return 1;
+  // Each Jack skips one more player, so enough of them go all the way round
+  const jacks = stack.length - 1 - stack.findLastIndex(card => card.rank !== 'Jack');
+  return (jacks + 1) % playersInRound;
 };
+
+// Would the turn come back to you after playing these?
+export const keepsTurn = (stack, playersInRound) => turnSteps(stack, playersInRound) === 0;
 
 const canFollow = (stack, card, playersInRound) => {
   const last = stack.at(-1);

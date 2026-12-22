@@ -62,9 +62,7 @@
 .piles > * { width: 1em; height: 1.42em; }
 .draw-pile { padding: 0; border: 4px solid #fff; border-radius: .12em; background: var(--deep); color: #fff; font-size: 1em; }
 .draw-pile span { font-size: .34em; font-weight: 800; }
-.top-card { position: relative; }
-.top-card > span { position: absolute; inset: 0; }
-.top-card > span, .flight > span { border-radius: .12em; box-shadow: 0 1px 3px rgb(34 16 26 / .35); }
+.flight > span { border-radius: .12em; }
 .flight { position: fixed; z-index: 5; inset: 0; pointer-events: none; }
 .flight > span { position: absolute; }
 /* Beside the cards, so nothing moves when it comes and goes */

@@ -588,38 +588,26 @@ class Game {
         return this.activePlayers.filter(p => !p.isSafe && !p.isEliminated);
     }
 
-    // Would a player still have the turn after playing this sequence? Decides
-    // whether they may continue the stack with a different rank.
+    // Would the turn come back to the player after this sequence? Only then may
+    // they go on with a different rank.
     simulateTurnControl(cardStack) {
-        if (cardStack.length === 0) return true;
-
-        const lastRank = cardStack[cardStack.length - 1].rank;
-        if (lastRank !== 'Jack' && lastRank !== 'Queen') return false;
-
-        // With two players a Jack or Queen always comes back to you
-        if (this.playersInRound().length === 2) return true;
-
-        // Otherwise an odd number of Queens hands the turn over
-        return cardStack.filter(card => card.rank === 'Queen').length % 2 === 0;
+        return cardStack.length === 0 || this.turnStepsFor(cardStack) === 0;
     }
 
-    // How many players the turn moves on by after these cards (0 = play again)
+    // How many players the turn moves on by after these cards (0 = play again).
+    // Keep in step with turnSteps in the frontend's rules.js.
     turnStepsFor(cards) {
         const lastRank = cards[cards.length - 1].rank;
-        const skips = cards.filter(card => card.rank === 'Jack').length;
         const playerCount = this.playersInRound().length;
 
-        if (playerCount === 2) {
-            return lastRank === 'Jack' || lastRank === 'Queen' ? 0 : 1;
-        }
+        if (playerCount === 2) return lastRank === 'Jack' || lastRank === 'Queen' ? 0 : 1;
+        if (lastRank !== 'Jack') return 1;
 
-        const endsWithNormalCard = !['Jack', 'Queen', 'Ace', '2', '8'].includes(lastRank);
-        if (endsWithNormalCard) return 1;
-
-        const steps = (skips + 1) % playerCount;
-        // Nobody can hand a draw penalty to themselves
-        if (steps === 0 && (lastRank === 'Ace' || lastRank === '2')) return 1;
-        return steps;
+        // Each Jack skips one more player, so enough of them go all the way
+        // round. Earlier Jacks in the stack were used up getting the turn back.
+        const lastOther = cards.findLastIndex(card => card.rank !== 'Jack');
+        const jacks = cards.length - 1 - lastOther;
+        return (jacks + 1) % playerCount;
     }
 
     // Apply direction, draw penalty, declared suit and turn movement for a play.

@@ -11,13 +11,24 @@ const table = (topCard, extra = {}, players = 3) => ({
 
 test.each([
   ['Jack', 2, true], ['Queen', 2, true], ['7', 2, false], ['Ace', 2, false],
-  ['Jack', 3, true], ['Queen', 3, false], ['Queen', 4, false], ['8', 4, false]
+  ['Jack', 3, false], ['Jack', 4, false], ['Queen', 3, false], ['Queen', 4, false], ['8', 4, false]
 ])('after a %s with %i players, keeping the turn is %s', (rank, players, keeps) => {
   expect(keepsTurn([card(rank)], players)).toBe(keeps);
 });
 
-test('two Queens cancel out in a bigger game', () => {
-  expect(keepsTurn([card('Queen'), card('Queen', 'Clubs')], 3)).toBe(true);
+test('in a bigger game it takes enough Jacks to skip everybody else', () => {
+  const jacks = ['Clubs', 'Spades', 'Hearts', 'Diamonds'].map(suit => card('Jack', suit));
+  const enough = (players) => jacks.map((_, i) => keepsTurn(jacks.slice(0, i + 1), players));
+  expect(enough(3)).toEqual([false, true, false, false]);
+  expect(enough(4)).toEqual([false, false, true, false]);
+  expect(keepsTurn([card('Queen'), card('Queen', 'Clubs')], 3)).toBe(false);
+});
+
+test('7s cannot go on a single Jack with 4 players', () => {
+  const game = table('2 of Diamonds', {}, 4);
+  const jack = card('Jack', 'Diamonds');
+  expect(isPlayable(card('7', 'Diamonds'), [jack], game)).toBe(false);
+  expect(whyNot([jack], game)).toBe('Only another jack can go on top');
 });
 
 test('with 2 players a Queen can be followed by any card of its suit', () => {
@@ -56,8 +67,8 @@ test('picks keep their order, and dropping one drops those that relied on it', (
   expect(togglePick(picks, picks[0], game).map(c => c.suit)).toEqual(['Spades']);
 
   const run = [card('Jack'), card('9')];
-  expect(togglePick(run, run[0], table('3 of Hearts')).map(c => c.rank)).toEqual(['9']);
-  expect(togglePick(run, run[0], table('Jack of Clubs'))).toEqual([]);
+  expect(togglePick(run, run[0], table('3 of Hearts', {}, 2)).map(c => c.rank)).toEqual(['9']);
+  expect(togglePick(run, run[0], table('Jack of Clubs', {}, 2))).toEqual([]);
 });
 
 test('moves read as plain sentences', () => {

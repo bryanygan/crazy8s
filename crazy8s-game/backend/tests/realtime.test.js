@@ -348,7 +348,7 @@ describe('coming and going', () => {
     });
 
     test('leaving hands over the host, ends the token and frees the player', async () => {
-        await startServer({ absentGraceMs: 60000, absentMoveMs: 20 });
+        await startServer({ absentGraceMs: 60000, absentMoveMs: 20, botMoveMs: INSTANT });
         const [host, guest] = await started(2);
         const { token, gameId } = host.seat;
         host.socket.emit('leaveGame', {});

@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
 import { CardFace } from './Card';
-import { cardsOf } from '../game/pile';
 
 // Milliseconds. The server gives bots a matching pause: see showPlayMs in gameServer.js.
 const FLY = 560;
@@ -12,7 +11,7 @@ const BETWEEN_DROPS = 190;
 const LEAVE = 'cubic-bezier(.2, .8, .3, 1)';
 const SETTLE = 'cubic-bezier(.4, 0, .1, 1)'; // a long, soft stop
 const IN_THE_AIR = '0 8px 20px rgb(34 16 26 / .35)';
-const AT_REST = '0 1px 3px rgb(34 16 26 / .35)'; // the same as .top-card in table.css
+const AT_REST = '0 0 0 rgb(34 16 26 / 0)'; // flat, like the pile
 
 const centreOf = (element) => {
   const box = element.getBoundingClientRect();
@@ -24,7 +23,7 @@ const centreOf = (element) => {
 // Every card ends exactly as the pile will show it.
 const Flight = ({ move, from, onLand }) => {
   const ref = useRef(null);
-  const cards = cardsOf(move);
+  const { cards } = move;
 
   useLayoutEffect(() => {
     const table = ref.current.parentElement;
@@ -47,7 +46,7 @@ const Flight = ({ move, from, onLand }) => {
       const place = i - (count - 1) / 2;
       const at = (x, y, turn) => ({ translate: `${x}px ${y}px`, rotate: `${turn}deg` });
       const home = at(origin.x - goal.x, origin.y - goal.y, 0);
-      const landed = at(0, 0, cards[i].tilt);
+      const landed = at(0, 0, 0);
       const fanned = at(middle.x + place * step - goal.x, middle.y - goal.y + Math.abs(place) * 5, place * 4);
 
       if (still) {
@@ -94,7 +93,7 @@ const Flight = ({ move, from, onLand }) => {
 
   return (
     <div className="flight" ref={ref} aria-hidden="true">
-      {cards.map(card => <span key={card.key}><CardFace card={card} /></span>)}
+      {cards.map((card, i) => <span key={i}><CardFace card={card} /></span>)}
     </div>
   );
 };
