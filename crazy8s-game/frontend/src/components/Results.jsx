@@ -1,0 +1,31 @@
+import Dialog from './Dialog';
+
+const Results = ({ game, me, isHost, send, onLeave }) => {
+  const winner = game.tournament.winner;
+  const votes = game.playAgainVoting;
+  const voted = (id) => votes?.votedPlayers.some(p => p.id === id);
+  const here = game.players.filter(p => p.isConnected);
+  const waiting = here.filter(p => !voted(p.id));
+
+  let status = 'Everyone is ready. Waiting for the host to start.';
+  if (here.length < 2) status = 'Everyone else has left.';
+  else if (waiting.length) status = `Waiting for ${new Intl.ListFormat('en').format(waiting.map(p => (p.id === me ? 'you' : p.name)))}.`;
+
+  return (
+    <Dialog title={winner?.id === me ? 'You win!' : `${winner?.name} wins`}>
+      <p>Play again with the same people?</p>
+      <p>{status}</p>
+      {here.length > 1 && !voted(me) && (
+        <button type="button" className="button" onClick={() => send('votePlayAgain')}>Play again</button>
+      )}
+      {isHost && voted(me) && (
+        <button type="button" className="button" disabled={!votes.canStartGame || here.length < 2} onClick={() => send('startNewGame')}>
+          Start new game
+        </button>
+      )}
+      <button type="button" className="button button-quiet" onClick={onLeave}>Leave game</button>
+    </Dialog>
+  );
+};
+
+export default Results;

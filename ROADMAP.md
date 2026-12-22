@@ -15,7 +15,7 @@ That requires four things a friends-only launch would not:
 
 ## Where things stand
 
-This section describes the project before Phase 0. Phases 0 and 1 have since fixed B1-B7 on `launch/phase-0-1` and on staging, but **not in production**.
+This section describes the project before Phase 0. Phases 0 and 1 have since fixed B1-B7, and that is live.
 
 The core card rules work, and `dev` has improved: all 108 backend tests pass, `App.js` is down to 1,785 lines, React is on 18, and cards work with a keyboard. The parts around the rules are not ready.
 
@@ -90,9 +90,9 @@ The roadmap assumes the recommended answer to each.
 
 ### Phase 0: One codebase, with a safety net
 
-- [x] Merge `main` into the `dev` code, keeping the vulnerability fixes (on `launch/phase-0-1`, not yet merged back).
+- [x] Merge `main` into the `dev` code, keeping the vulnerability fixes and release both.
 - [x] Fix `.gitignore`; commit lockfiles and tests.
-- [ ] Run tests and builds on every pull request from the root `.github/` folder. The workflow is written, but has not run on GitHub yet.
+- [x] Run tests and builds on every pull request from the root `.github/` folder.
 - [x] Add full-tournament tests for 2, 3 and 4 players.
 - [x] Create a Railway **staging** environment. It has no database yet, because accounts are off.
 - [ ] Deploy staging automatically from `dev`. Today it is deployed by hand with `railway up`.
@@ -109,17 +109,18 @@ The roadmap assumes the recommended answer to each.
 - [x] **B7:** run the timer on the server; a bot plays for absent players after a grace period.
 - [x] Limit events per connection; validate names, chat and all incoming data.
 - [x] Settle the Queen and penalty rules in the engine and `RULES.md` together.
-- [ ] Fix the production Railway settings: allowed origins, proxy trust, log level, unused variables.
-- [ ] **Deploy this to production** without waiting for the new UI, with login and sign-up hidden until Phase 4.
+- [x] Fix the production Railway settings: allowed origins, proxy trust, log level.
+- [ ] Remove the unused production Railway variables.
+- [x] **Deploy this to production** without waiting for the new UI, with login and sign-up hidden until Phase 4.
 
 **Done when:** 2, 3 and 4 player games finish over real sockets, including after a refresh, and tests cover each exploit above.
 
 ### Phase 2: UI foundation and table
 
-- [ ] Move to Vite.
-- [ ] Choose one visual direction from 2-3 mockups of the game table.
-- [ ] Define shared colours, type, spacing and motion, plus Button, Card, Dialog, Toast and PlayerSeat.
-- [ ] Rebuild the table: no page scrolling at 390x844 or 1440x900, hand always visible, actions beside it.
+- [x] Move to Vite.
+- [x] Choose one visual direction from 2-3 mockups of the game table: the room takes the colour of the suit in play, with a trail of recent moves and a curved hand.
+- [x] Define shared colours, type, spacing and motion, plus Button, Card, Dialog, Toast and PlayerSeat.
+- [x] Rebuild the table: no page scrolling at 390x844 or 1440x900, hand always visible, actions beside it.
 
 ```
 +------------------------------+
@@ -135,8 +136,10 @@ The roadmap assumes the recommended answer to each.
 +------------------------------+
 ```
 
-- [ ] Show what happened (skips, reverses, stacked draws, suit changes) and why a card can't be played.
-- [ ] Keyboard play, screen-reader labels, readable contrast, suits distinguishable without colour, reduced motion.
+- [x] Show what happened (skips, reverses, stacked draws, suit changes) and why a card can't be played.
+- [x] Keyboard play, screen-reader labels, readable contrast, suits distinguishable without colour, reduced motion.
+
+- [ ] Try it on real phones.
 
 **Done when:** a full game is comfortable on a real iPhone and a real Android phone.
 
