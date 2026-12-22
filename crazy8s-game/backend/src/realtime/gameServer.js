@@ -24,6 +24,8 @@ const DEFAULTS = {
     maxGames: 500,
     eventBurst: 30, // events one connection may send at once...
     eventsPerSecond: 10, // ...and how fast that allowance refills
+    resultRetryMs: 3000,
+    accounts: null, // from accounts/, or null when they are switched off
     debugEvents: false
 };
 
@@ -90,7 +92,9 @@ const attachGameServer = (io, options = {}) => {
             isBot: false,
             botSpeed: 'normal',
             misses: 0, // turns in a row the clock ran out on
-            guest: null
+            guest: null,
+            wasPerson: false, // somebody sat here, even if a bot plays for them now
+            accountId: null
         };
         room.seats.set(playerId, seat);
         seatsByToken.set(seat.token, seat);
@@ -135,6 +139,8 @@ const attachGameServer = (io, options = {}) => {
         seat.socket = socket;
         seat.disconnectedAt = null;
         seat.misses = 0;
+        seat.wasPerson = true;
+        seat.accountId = socket.data.accountId ?? seat.accountId;
         socket.data.seat = seat;
         player(seat).isConnected = true;
         socket.join(room.game.id);
@@ -247,6 +253,41 @@ const attachGameServer = (io, options = {}) => {
                 stats: game.calculateTournamentStats(),
                 message: `${winner.name} wins the tournament!`
             });
+            saveResults(room, winner.id);
+        }
+    };
+
+    // --- Results, for people with an account ---
+
+    // Only games between people who met by chance count. Friends could hand each
+    // other wins, and beating bots says little.
+    const saveResults = async (room, winnerId) => {
+        if (!config.accounts || !room.isPublic) return;
+        const people = [...room.seats.values()].filter(seat => seat.wasPerson);
+        const known = people.map(seat => seat.accountId).filter(Boolean);
+        if (people.length < 2 || new Set(known.map(String)).size < known.length) return;
+
+        const { game } = room;
+        const rows = people.map(seat => ({
+            playerId: seat.playerId,
+            accountId: seat.accountId,
+            // A bot may have won it for somebody who walked out
+            won: seat.playerId === winnerId && !seat.left,
+            people: people.length,
+            players: game.players.length,
+            rounds: game.currentRound
+        }));
+        let claims = null;
+        for (let tries = 0; !claims && tries < 3; tries++) {
+            if (tries) await new Promise(resolve => setTimeout(resolve, config.resultRetryMs).unref());
+            try {
+                claims = await config.accounts.saveResults(rows);
+            } catch (error) {
+                logger.error(`The result of ${game.id} was not saved: ${error.name}`);
+            }
+        }
+        for (const seat of people) {
+            seat.socket?.emit('resultSaved', { saved: Boolean(claims), claim: claims?.get(seat.playerId) ?? null });
         }
     };
 
@@ -454,6 +495,23 @@ const attachGameServer = (io, options = {}) => {
         const onHost = (event, handler) => onSeated(event, (seat, room, data) => {
             if (!isHost(seat)) return fail('Only the host can do that');
             return handler(seat, room, data);
+        });
+
+        // Playing never waits for this: a seat taken meanwhile gets the account too
+        on('signIn', async (data) => {
+            if (!config.accounts) return;
+            try {
+                const account = await config.accounts.find(data.session);
+                socket.data.accountId = account?._id ?? null;
+                if (account && socket.data.seat) socket.data.seat.accountId = account._id;
+            } catch (error) {
+                logger.error(`Could not look up an account: ${error.name}`);
+            }
+        });
+
+        on('signOut', () => {
+            socket.data.accountId = null;
+            if (socket.data.seat) socket.data.seat.accountId = null;
         });
 
         on('createGame', (data) => {
@@ -699,7 +757,7 @@ const attachGameServer = (io, options = {}) => {
             require('./debugEvents')({ on, onSeated, fail, socket, createRoom, createSeat, seatSocket, newPlayerId, resetTurn, broadcast });
         }
 
-        socket.emit('connect_success', { socketId: socket.id });
+        socket.emit('welcome', { accounts: Boolean(config.accounts) });
     });
 
     return {

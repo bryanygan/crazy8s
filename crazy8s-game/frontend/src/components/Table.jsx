@@ -37,7 +37,7 @@ const useSpoken = (message) => {
 };
 
 // `coach` is only there in the tutorial, which runs on this same table
-const Table = ({ state, isHost, settings, onSettings, coach }) => {
+const Table = ({ state, isHost, settings, onSettings, signedIn, onAccount, coach }) => {
   const { game, me, hand, clock, messages, nextRoundAt, send, leave, playNow, muted, toggleMute } = state;
   const [selected, setSelected] = useState([]);
   const [problem, setProblem] = useState('');
@@ -178,7 +178,7 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
       {flying && <Flight key={flying.id} move={flying} from={from} onLand={land} />}
 
       {between && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} />}
-      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} />}
+      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} result={state.result} signedIn={signedIn} onAccount={onAccount} />}
       {isIdle && !between && game.gameState === 'playing' && (
         <Dialog title="Still there?">
           <p>You missed a couple of turns, so a bot is playing for you.</p>

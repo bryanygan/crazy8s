@@ -3,30 +3,13 @@ require('dotenv').config();
 
 const http = require('http');
 const { Server } = require('socket.io');
-const { app, allowedOrigins, accountsEnabled } = require('./app');
+const { app, allowedOrigins, accounts } = require('./app');
 const attachGameServer = require('./realtime/gameServer');
 const logger = require('./utils/logger');
 
 const isProduction = process.env.NODE_ENV === 'production';
 
-const requireSafeJwtSecret = () => {
-    const placeholders = [
-        'your-super-secret-jwt-key-change-this-in-production',
-        'change-this-secret-in-production',
-        'test-jwt-secret-for-development-only-12345'
-    ];
-    const secret = process.env.JWT_SECRET;
-    if (!secret || (isProduction && placeholders.includes(secret))) {
-        throw new Error('Accounts are enabled, so JWT_SECRET must be set to a private value');
-    }
-};
-
-const start = async () => {
-    if (accountsEnabled) {
-        requireSafeJwtSecret();
-        await require('./accounts').connect();
-    }
-
+const start = () => {
     const server = http.createServer(app);
     const io = new Server(server, {
         cors: { origin: allowedOrigins, credentials: true },
@@ -36,12 +19,13 @@ const start = async () => {
         serveClient: false
     });
     const games = attachGameServer(io, {
+        accounts,
         debugEvents: !isProduction && process.env.DEBUG_EVENTS === 'true'
     });
 
     const port = process.env.PORT || 3001;
     server.listen(port, () => {
-        logger.info(`Listening on port ${port} (${process.env.NODE_ENV || 'development'}, accounts ${accountsEnabled ? 'on' : 'off'})`);
+        logger.info(`Listening on port ${port} (${process.env.NODE_ENV || 'development'}, accounts ${accounts ? 'on' : 'off'})`);
     });
 
     let stopping = false;
@@ -52,7 +36,7 @@ const start = async () => {
         setTimeout(() => process.exit(exitCode), 5000).unref();
         games.close();
         io.close(async () => {
-            if (accountsEnabled) await require('./accounts').disconnect();
+            await accounts?.close();
             process.exit(exitCode);
         });
     };
@@ -69,7 +53,4 @@ const start = async () => {
     });
 };
 
-start().catch((error) => {
-    logger.error('Could not start:', error);
-    process.exit(1);
-});
+start();

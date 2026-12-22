@@ -572,3 +572,112 @@ test('debug games work when switched on for development', async () => {
     dev.socket.emit('switchPlayer', { newPlayerId: got(dev, 'debugPlayers')[0][1].id });
     await until(() => dev.hand.length === 2, 'second hand');
 });
+
+describe('results for accounts', () => {
+    const fakeAccounts = (save) => {
+        const saved = [];
+        return {
+            saved,
+            find: async (session) => (session ? { _id: `account of ${session}` } : null),
+            saveResults: save ?? (async (rows) => {
+                saved.push(rows);
+                return new Map(rows.filter(row => !row.accountId).map(row => [row.playerId, `claim of ${row.playerId}`]));
+            })
+        };
+    };
+    const quick = { matchWaitMs: 150, botMoveMs: INSTANT, eventBurst: 10000, resultRetryMs: 5 };
+    const sitDown = async (sessions) => {
+        const people = [];
+        for (const session of sessions) {
+            const client = await open();
+            if (session) client.socket.emit('signIn', { session });
+            client.socket.emit('quickPlay', { playerName: 'Me' });
+            await until(() => client.state, 'public game');
+            people.push(client);
+        }
+        await until(() => people.every(p => p.state.gameState === 'playing'), 'start');
+        return people;
+    };
+    // Ends the game at once, with this player as the winner
+    const win = (client) => {
+        const game = gameOf(client);
+        game.activePlayers = [game.getPlayerById(client.seat.playerId)];
+        game.tournamentWinner = game.activePlayers[0];
+        game.gameState = 'finished';
+        game.emitEvent('tournamentFinished', {});
+    };
+    const told = async (client) => (await waitFor(client, 'resultSaved')) && got(client, 'resultSaved')[0];
+
+    test('a public game between people is saved for each of them, and guests can claim it', async () => {
+        const accounts = fakeAccounts();
+        await startServer({ ...quick, accounts });
+        const [ann, guest] = await sitDown(['ann', null]);
+        win(ann);
+        expect(await told(ann)).toEqual({ saved: true, claim: null });
+        expect(await told(guest)).toEqual({ saved: true, claim: `claim of ${guest.seat.playerId}` });
+        expect(accounts.saved).toEqual([[
+            { playerId: ann.seat.playerId, accountId: 'account of ann', won: true, people: 2, players: 4, rounds: 1 },
+            { playerId: guest.seat.playerId, accountId: null, won: false, people: 2, players: 4, rounds: 1 }
+        ]]);
+    });
+
+    test('games against bots only, private games and playing yourself are not saved', async () => {
+        const accounts = fakeAccounts();
+        await startServer({ ...quick, accounts });
+        const [alone] = await sitDown(['ann']);
+        win(alone);
+        const friends = await started(2);
+        win(friends[0]);
+        const [me] = await sitDown(['bo', 'bo']);
+        win(me);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(accounts.saved).toEqual([]);
+    });
+
+    test('walking out is a game played, and never a win', async () => {
+        const accounts = fakeAccounts();
+        await startServer({ ...quick, accounts });
+        const [quitter, other] = await sitDown(['ann', 'bo']);
+        const { playerId } = quitter.seat;
+        const game = gameOf(other);
+        quitter.socket.emit('leaveGame', {});
+        await waitFor(quitter, 'leftGame');
+        game.tournamentWinner = game.getPlayerById(playerId);
+        game.gameState = 'finished';
+        game.emitEvent('tournamentFinished', {});
+        await told(other);
+        expect(accounts.saved[0].map(row => [row.accountId, row.won])).toEqual([['account of ann', false], ['account of bo', false]]);
+    });
+
+    test('signing in during a game counts, and signing out stops it', async () => {
+        const accounts = fakeAccounts();
+        await startServer({ ...quick, accounts });
+        const [a, b] = await sitDown([null, 'bo']);
+        a.socket.emit('signIn', { session: 'ann' });
+        b.socket.emit('signOut', {});
+        await until(() => [...roomOf(a).seats.values()].some(s => s.accountId === 'account of ann') && ![...roomOf(a).seats.values()].some(s => s.accountId === 'account of bo'), 'accounts');
+        win(a);
+        await told(a);
+        expect(accounts.saved[0].map(row => row.accountId)).toEqual(['account of ann', null]);
+    });
+
+    test('a failed save is tried again, and players are told if it never works', async () => {
+        let tries = 0;
+        await startServer({ ...quick, accounts: fakeAccounts(async () => { tries++; throw new Error('down'); }) });
+        const [ann, bo] = await sitDown(['ann', 'bo']);
+        win(ann);
+        expect(await told(bo)).toEqual({ saved: false, claim: null });
+        expect(tries).toBe(3);
+    });
+
+    test('players are told whether accounts exist at all', async () => {
+        await startServer();
+        const client = await open();
+        await waitFor(client, 'welcome');
+        expect(got(client, 'welcome')).toEqual([{ accounts: false }]);
+        client.socket.emit('signIn', { session: 'ann' });
+        client.socket.emit('createGame', { playerName: 'Me' });
+        await until(() => client.state, 'game');
+        expect(roomOf(client).seats.get(client.seat.playerId).accountId).toBeNull();
+    });
+});

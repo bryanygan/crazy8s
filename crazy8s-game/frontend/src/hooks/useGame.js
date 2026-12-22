@@ -4,6 +4,7 @@ import { SERVER_URL } from '../config';
 import { saveSeat, getSavedSeat, forgetSeat, forgetTabSeat } from '../utils/seat';
 import { guestId, saveName, savedName } from '../utils/guest';
 import { clearInvite, inviteCode } from '../utils/invite';
+import { claim, session } from '../utils/session';
 import { fireConfetti } from '../utils/animationUtils';
 
 const TOAST_MS = 4000;
@@ -23,6 +24,8 @@ export const useGame = () => {
   const [messages, setMessages] = useState([]);
   const [muted, setMuted] = useState([]);
   const [toasts, setToasts] = useState([]);
+  const [hasAccounts, setHasAccounts] = useState(false);
+  const [result, setResult] = useState(null); // how saving the finished game went
   const socketRef = useRef(null);
   const nextToast = useRef(0);
   const myIdRef = useRef(null);
@@ -42,6 +45,7 @@ export const useGame = () => {
     setClock(null);
     setMessages([]);
     setMuted([]);
+    setResult(null);
   }, []);
 
   useEffect(() => {
@@ -56,6 +60,7 @@ export const useGame = () => {
 
     socket.on('connect', () => {
       setConnected(true);
+      if (session.get()) socket.emit('signIn', { session: session.get() });
       const seat = getSavedSeat();
       setRejoining(seat !== null);
       triedToRejoin = seat !== null;
@@ -65,6 +70,12 @@ export const useGame = () => {
       setConnected(false);
       // Socket.IO does not retry when the server closed the connection itself
       if (reason === 'io server disconnect') setTimeout(() => socketRef.current === socket && socket.connect(), 2000);
+    });
+
+    socket.on('welcome', ({ accounts }) => setHasAccounts(accounts));
+    socket.on('resultSaved', (saved) => {
+      if (saved.claim) claim.set(saved.claim);
+      setResult(saved);
     });
 
     socket.on('seatAssigned', ({ gameId, playerId, token }) => {
@@ -146,5 +157,5 @@ export const useGame = () => {
     setMuted(all => (all.includes(id) ? all.filter(m => m !== id) : [...all, id]));
   }, []);
 
-  return { connected, rejoining, me, game, hand, clock, nextRoundAt, messages, toasts, toast, send, leave, playNow, muted, toggleMute };
+  return { hasAccounts, result, connected, rejoining, me, game, hand, clock, nextRoundAt, messages, toasts, toast, send, leave, playNow, muted, toggleMute };
 };

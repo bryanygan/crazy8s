@@ -1,6 +1,6 @@
 import Dialog from './Dialog';
 
-const Results = ({ game, me, isHost, send, onLeave, onNextGame }) => {
+const Results = ({ game, me, isHost, send, onLeave, onNextGame, result, signedIn, onAccount }) => {
   const winner = game.tournament.winner;
   const title = winner?.id === me ? 'You win!' : `${winner?.name} wins`;
 
@@ -8,7 +8,9 @@ const Results = ({ game, me, isHost, send, onLeave, onNextGame }) => {
     return (
       <Dialog title={title}>
         <p>{winner?.id === me ? 'You outlasted the whole table.' : 'Better luck next time.'}</p>
+        {signedIn && result && <p>{result.saved ? 'This game is saved to your account.' : "Sorry, this game couldn't be saved to your account."}</p>}
         <button type="button" className="button" onClick={onNextGame}>Play again</button>
+        {!signedIn && onAccount && result?.claim && <button type="button" className="button button-quiet" onClick={onAccount}>Sign in to keep this result</button>}
         <button type="button" className="button button-quiet" onClick={onLeave}>Back to the start</button>
       </Dialog>
     );

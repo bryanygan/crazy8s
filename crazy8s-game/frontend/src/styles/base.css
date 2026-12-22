@@ -149,6 +149,15 @@ button:disabled { cursor: default; }
   .home-form { gap: 12px; margin-top: 0; }
   .home-friends { margin-top: 4px; }
 }
-.name-form { display: grid; gap: 12px; }
-.name-form label { display: grid; gap: 6px; font-weight: 600; }
-.name-form input { width: 100%; min-height: 56px; padding: 8px 16px; border: 0; border-radius: var(--round); background: #f1ecee; }
+.dialog-form { display: grid; gap: 12px; }
+.dialog-form label { display: grid; gap: 6px; font-weight: 600; }
+.dialog-form input { width: 100%; min-height: 56px; padding: 8px 16px; border: 0; border-radius: var(--round); background: #f1ecee; }
+.address { overflow-wrap: anywhere; }
+.problem { padding: 10px 14px; border-radius: 12px; background: #fbe6ea; color: #8f0f28; font-size: 17px; font-weight: 600; }
+.note { font-size: 16px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+.stats div { display: flex; flex-direction: column-reverse; padding: 10px 14px; border-radius: 14px; background: #f1ecee; }
+.stats dt { font-size: 16px; }
+.stats dd { margin: 0; font-size: 30px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.side-by-side { display: flex; justify-content: space-around; }
+.side-by-side .button { padding-inline: 4px; }
