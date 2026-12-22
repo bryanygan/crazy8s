@@ -34,7 +34,7 @@ test('7s cannot go on a single Jack with 4 players', () => {
   const game = table('2 of Diamonds', {}, 4);
   const jack = card('Jack', 'Diamonds');
   expect(isPlayable(card('7', 'Diamonds'), [jack], game)).toBe(false);
-  expect(whyNot([jack], game)).toBe('Only another jack can go on top');
+  expect(whyNot([jack], game)).toBe('Needs another jack');
 });
 
 test('with 2 players a Queen can be followed by any card of its suit', () => {
@@ -107,4 +107,12 @@ test.each([[1, 362], [8, 362], [24, 362], [40, 362], [30, 900]])('a hand of %i f
   expect(Math.max(...cards.map(c => c.x + cardWidth))).toBeLessThanOrEqual(width);
   const gaps = cards.slice(1).map((c, i) => c.x - cards[i].x).filter(gap => gap > 0);
   expect(Math.min(30, ...gaps)).toBeGreaterThanOrEqual(29.9);
+});
+
+test('hints about stacking name everything that fits', () => {
+  const card = (rank, suit) => ({ rank, suit, id: `${rank} ${suit}` });
+  const table = { topCard: '5 of Hearts', drawStack: 0, players: [{}, {}, {}] };
+  expect(whyNot([card('Ace', 'Hearts')], table)).toBe('Needs an ace or the 2 of hearts');
+  expect(whyNot([card('2', 'Clubs')], table)).toBe('Needs a 2 or the ace of clubs');
+  expect(whyNot([card('Queen', 'Hearts'), card('Queen', 'Spades')], table)).toBe('Needs a spade, a queen or any 8');
 });

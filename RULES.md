@@ -20,7 +20,9 @@ On your turn, you must play a card that matches either:
 - **The suit** of the top card on the discard pile, OR
 - **The number/rank** of the top card on the discard pile
 
-If you cannot play a card, you must draw one card from the draw pile. If the drawn card can be played, you may play it immediately. If not, your turn ends.
+If you cannot play a card, or would rather not, draw one card from the draw pile. If anything in your hand fits after that, you may play it or pass. If nothing fits, your turn ends by itself.
+
+If the first card turned over in a round is a special card, it has no effect. It only sets the suit and rank to match.
 
 ### Winning a Round
 The first player to play all their cards is "safe" and advances to the next round. Play continues until only one player has cards remaining - that player is eliminated.
@@ -46,7 +48,7 @@ The first player to play all their cards is "safe" and advances to the next roun
 - Effects stack: Multiple 2s/Aces increase the total cards to be drawn
 
 ### 8 - Wild Card
-- Can be played on any card
+- Can be played on any card, except to answer a 2 or an ace. It cannot stop a draw
 - Player declares the new suit for the discard pile
 - Next player must match the declared suit or play another special card
 
@@ -79,7 +81,10 @@ You can only add a card of a different rank if the turn would come back to you a
 **Example**: With 4 players, Jack of Diamonds + 7 of Diamonds is not allowed, because the Jack only skips the next player. Three Jacks ending on the Jack of Diamonds, then the 7 of Diamonds, is allowed.
 
 ### Special Card Stacking
-- **Aces and 2s**: Can only be stacked with other Aces/2s of the **same suit**
+- **Aces and 2s**: An ace goes with any other ace, and a 2 with any other 2. An ace and a 2 go together only if they are the **same suit**
+  - A♥ + A♣ works, because the ranks match
+  - A♥ + 2♥ works, because the suits match
+  - A♥ + 2♣ does not work
 - **Draw effects stack**: Each additional Ace adds +4, each additional 2 adds +2
 
 ## Draw Card Mechanics
@@ -98,7 +103,7 @@ Effects accumulate until someone cannot or chooses not to counter
 ### Drawing Cards
 - Players **must** draw the accumulated total if they cannot counter
 - Players **may choose** to draw even if they have a valid counter card
-- After drawing, the player can play their drawn cards. 
+- After drawing a penalty, the player may play one more time or pass
 
 **Example**: Player A plays Ace of Spades (+4) → Player B plays Ace of Hearts (+4, total now +8) → Player C plays 2 of Hearts (+2, total now +10) → Player D has no valid counter and draws 10 cards.
 
@@ -118,7 +123,7 @@ Effects accumulate until someone cannot or chooses not to counter
 ## Additional Rules
 
 ### Empty Draw Pile
-If the draw pile is empty, shuffle the discard pile (except the top card) to form a new draw pile.
+If the draw pile is empty, shuffle the discard pile (except the top card) to form a new draw pile. If that is still not enough, another full deck is shuffled in.
 
 ## Quick Reference
 
@@ -126,9 +131,9 @@ If the draw pile is empty, shuffle the discard pile (except the top card) to for
 |------|--------|
 | Jack | Skip next player |
 | Queen | Reverse direction (skip with 2 players) |
-| Ace | +4 cards (stackable with Aces/2s of same suit) |
-| 2 | +2 cards (stackable with 2s/Aces of same suit) |
-| 8 | Wild card - choose new suit |
+| Ace | +4 cards (stackable with any Ace, or the 2 of the same suit) |
+| 2 | +2 cards (stackable with any 2, or the Ace of the same suit) |
+| 8 | Wild card - choose new suit. Cannot answer an Ace or 2 |
 | All others | No special effect |
 
 **Stacking**: Same rank cards can be played together if bottom card is valid

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { LESSONS } from './lessons';
 import { ME, cardsFrom, deal, draw, play } from './practice';
 
-const BOT_MS = 1900; // long enough to read a line and see the last card land
+// Long enough to see the last card land, and to read what is said about it
+const botDelay = (say) => Math.max(1900, (typeof say === 'string' ? say.length : 0) * 65);
 const sameCards = (cards, names) => cards.map(c => c.id).sort().join() === names.split(' ').sort().join();
 
 const open = (lesson) => ({ lesson, step: 0, table: deal(LESSONS[lesson]), nudge: null, finished: false });
@@ -32,7 +33,7 @@ export const useLessons = () => {
 
   useEffect(() => {
     if (!step.bot) return undefined;
-    const timer = setTimeout(() => setAt(now => goOn(now, moveBot(now.table, step))), BOT_MS);
+    const timer = setTimeout(() => setAt(now => goOn(now, moveBot(now.table, step))), botDelay(step.say));
     return () => clearTimeout(timer);
   }, [step]);
 

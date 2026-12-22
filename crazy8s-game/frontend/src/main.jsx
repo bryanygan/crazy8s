@@ -4,5 +4,8 @@ import '@fontsource-variable/gabarito';
 import './styles/base.css';
 import './styles/table.css';
 import App from './components/App';
+import Privacy from './components/Privacy';
 
-createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>);
+const isPrivacy = /^\/privacy\/?$/.test(window.location.pathname);
+
+createRoot(document.getElementById('root')).render(<StrictMode>{isPrivacy ? <Privacy /> : <App />}</StrictMode>);

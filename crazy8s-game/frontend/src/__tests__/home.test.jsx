@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import Home from '../components/Home';
 import Phrases from '../components/Phrases';
+import WaitingRoom from '../components/WaitingRoom';
+import Connecting from '../components/Connecting';
 import { cleanCode } from '../utils/invite';
 
 const show = (path = '/') => {
@@ -9,7 +11,7 @@ const show = (path = '/') => {
   const send = vi.fn();
   const playNow = vi.fn();
   const onLearn = vi.fn();
-  render(<Home send={send} playNow={playNow} onLearn={onLearn} />);
+  render(<Home send={send} turnSeconds={0} playNow={playNow} onLearn={onLearn} />);
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ann' } });
   return { send, playNow, onLearn };
 };
@@ -20,7 +22,7 @@ test('Play now, creating a room and entering a code each do their own thing', ()
   click('Play now');
   expect(playNow).toHaveBeenCalledWith('Ann');
   click('Create a room');
-  expect(send).toHaveBeenLastCalledWith('createGame', { playerName: 'Ann' });
+  expect(send).toHaveBeenLastCalledWith('createGame', { playerName: 'Ann', timerSettings: expect.objectContaining({ enableTimer: false }) });
   click('Enter a code');
   fireEvent.change(screen.getByLabelText('Room code'), { target: { value: ' kt4r7 ' } });
   click('Join game');
@@ -66,4 +68,41 @@ test('an invite can wait until you have learned the game', () => {
   click('Learn how to play');
   expect(onLearn).toHaveBeenCalled();
   expect(window.location.pathname).toBe('/join/kt4r7');
+});
+
+describe('waiting room', () => {
+  const room = (away, changes) => ({ gameId: 'KT4R7', gameCreator: 'A', turnSeconds: 0, players: [{ id: 'A', name: 'Ann', isConnected: true }, { id: 'B', name: 'Bo', isConnected: !away }], ...changes });
+  const open = (game) => render(<WaitingRoom game={game} me="A" isHost settings={{ turnSeconds: 60 }} onSettings={vi.fn()} send={vi.fn()} onLeave={vi.fn()} />);
+
+  test('it cannot start while the only guest is away', () => {
+    open(room(true));
+    expect(screen.getByRole('button', { name: 'Waiting for them to come back' })).toBeDisabled();
+  });
+
+  test('it shows the time limit of the room, not my own', () => {
+    open(room(false));
+    expect(screen.getByRole('button', { name: 'Start game' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'None' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('the link is shown if it cannot be copied', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    open(room(false));
+    click('Share link'); // there is no clipboard here
+    expect(await screen.findByDisplayValue(/\/join\/KT4R7$/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+});
+
+test('a slow connection offers another try and the tutorial', () => {
+  vi.useFakeTimers();
+  const onRetry = vi.fn();
+  render(<Connecting onRetry={onRetry} onLearn={vi.fn()} />);
+  expect(screen.queryByRole('button')).toBeNull();
+  act(() => vi.advanceTimersByTime(5000));
+  expect(screen.getByRole('button', { name: 'Learn how to play' })).toBeInTheDocument();
+  click('Try again now');
+  expect(onRetry).toHaveBeenCalled();
+  expect(screen.getByRole('heading', { name: 'Connecting' })).toBeInTheDocument();
+  vi.useRealTimers();
 });

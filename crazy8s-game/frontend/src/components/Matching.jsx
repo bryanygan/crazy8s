@@ -13,7 +13,7 @@ const Matching = ({ game, me, onLeave }) => {
       <p>{seconds ? `Starts in ${seconds}. Bots take any empty seats.` : 'Dealing the cards.'}</p>
       <ul className="players" aria-live="polite">
         {seats.map((p, i) => (
-          <li key={p?.id ?? i} data-empty={!p || undefined}>{p ? p.name + (p.id === me ? ' (you)' : '') : 'Empty seat'}</li>
+          <li key={p?.id ?? i} data-empty={!p || undefined}>{p ? <strong><bdi>{p.name}</bdi>{p.id === me && ' (you)'}</strong> : 'Empty seat'}</li>
         ))}
       </ul>
       <button type="button" className="button button-line" onClick={onLeave}>Cancel</button>

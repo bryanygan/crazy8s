@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CardFace } from './Card';
 import Chat from './Chat';
 import Coach from './Coach';
-import Dialog from './Dialog';
+import Dialog, { TurnNote } from './Dialog';
 import Flight from './Flight';
 import Hand from './Hand';
 import Menu from './Menu';
@@ -18,6 +18,8 @@ import { useLanding } from '../hooks/useLanding';
 import { useRoomColour } from '../hooks/useRoomColour';
 import { useTip } from '../hooks/useTip';
 import { isPlayable, togglePick, whatFits, whyNot } from '../game/rules';
+
+const DOUBLE_TAP_MS = 600;
 
 // Everyone else in turn order, starting with the player after me
 const othersInOrder = (players, me) => {
@@ -37,12 +39,13 @@ const useSpoken = (message) => {
 };
 
 // `coach` is only there in the tutorial, which runs on this same table
-const Table = ({ state, isHost, settings, onSettings, coach }) => {
+const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAccount, coach }) => {
   const { game, me, hand, clock, messages, nextRoundAt, send, leave, playNow, muted, toggleMute } = state;
   const [selected, setSelected] = useState([]);
   const [problem, setProblem] = useState('');
   const [open, setOpen] = useState(null); // 'suit', 'menu' or 'chat'
-  const [read, setRead] = useState(0);
+  const [read, setRead] = useState(0); // the last message seen
+  const drewAt = useRef(0);
 
   const myTurn = game.currentPlayerId === me;
   const mustDecide = myTurn && game.pendingTurnPass === me; // drew, and may still play
@@ -54,6 +57,7 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
   const tableRef = useRef(null);
   const launchedRef = useRef(null); // where my last cards left my hand
   const isIdle = game.idle?.includes(me);
+  const nameOf = (id) => game.players.find(p => p.id === id)?.name;
   const canPlaySomething = hand.some(card => isPlayable(card, [], game));
 
   // Picks only make sense for the table they were made on
@@ -67,10 +71,19 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
   const saidBy = useSpoken(game.isPublic ? messages.at(-1) : null);
 
   useEffect(() => {
-    if (open === 'chat') setRead(messages.length);
+    if (open === 'chat' && messages.length) setRead(messages.at(-1).id);
   }, [open, messages]);
 
+  // The tutorial's instructions come back once a mistake has been explained
+  useEffect(() => {
+    if (!coach || !problem) return undefined;
+    const timer = setTimeout(() => setProblem(''), 3000);
+    return () => clearTimeout(timer);
+  }, [coach, problem]);
+
   const pick = (card) => {
+    if (coach && !myTurn) return; // only watching or reading
+    if (coach?.next) return;
     if (!myTurn) return setProblem("It's not your turn yet");
     if (!isPlayable(card, selected, game)) return setProblem(whyNot(selected, game));
     setProblem('');
@@ -91,6 +104,8 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
 
   const hint = () => {
     if (problem) return problem;
+    // The new card isn't on the pile yet, so there is nothing to go by
+    if (flying) return flying.playerId === me ? '\u00a0' : `${nameOf(flying.playerId)} is playing`;
     if (myself?.isEliminated) return "You're out of this one";
     if (myself?.isSafe) return "You're safe! Watch the rest";
     if (!myTurn) return `${game.currentPlayer ?? 'Nobody'} is playing`;
@@ -102,14 +117,23 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
 
   const nextGame = () => playNow();
   const drawLabel = mustDecide ? 'Pass' : `Draw${game.drawStack ? ` ${game.drawStack}` : ''}`;
-  const drawOrPass = () => send(mustDecide ? 'passTurnAfterDraw' : 'drawCard');
+  const drawOrPass = () => {
+    // The second tap of a double tap would pass, or draw again
+    if (Date.now() - drewAt.current < DOUBLE_TAP_MS) return;
+    drewAt.current = Date.now();
+    setProblem('');
+    send(mustDecide ? 'passTurnAfterDraw' : 'drawCard');
+  };
   // A bot may have played something else for me, so check these are the same cards
   const launched = launchedRef.current;
   const from = flying?.playerId === me && launched?.length === flying.cards.length
     && flying.cards.every((c, i) => c.rank === launched[i].rank && c.suit === launched[i].suit) ? launched : null;
-  const unread = !game.isPublic && messages.length > read && open !== 'chat';
+  const unread = !game.isPublic && messages.at(-1)?.id > read && open !== 'chat';
+
+  const turnNote = open && myTurn && !between && !coach ? { timeLeft: clock?.timeLeft ?? null } : null;
 
   return (
+    <TurnNote.Provider value={turnNote}>
     <main className="table" ref={tableRef} data-my-turn={myTurn || undefined} data-coach={coach ? true : undefined}>
       <header className="table-bar">
         <span>{coach?.label ?? `Round ${game.roundNumber}`}</span>
@@ -148,7 +172,7 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
       <Hand
         cards={sortHand(hand, settings.sort)}
         selected={selected}
-        canPick={(card) => !settings.showPlayable || !myTurn || isPlayable(card, selected, game)}
+        canPick={(card) => !settings.showPlayable || !myTurn || flying || isPlayable(card, selected, game)}
         onPick={pick}
       />
 
@@ -178,11 +202,12 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
       {flying && <Flight key={flying.id} move={flying} from={from} onLand={land} />}
 
       {between && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} />}
-      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} />}
-      {isIdle && !between && game.gameState === 'playing' && (
+      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} result={state.result} signedIn={signedIn} keptClaim={keptClaim} onAccount={onAccount} />}
+      {isIdle && !myself?.isEliminated && !myself?.isSafe && !between && game.gameState === 'playing' && (
         <Dialog title="Still there?">
           <p>You missed a couple of turns, so a bot is playing for you.</p>
           <button type="button" className="button" onClick={() => send('imBack')}>I'm back</button>
+          <button type="button" className="button button-quiet" onClick={leave}>Leave game</button>
         </Dialog>
       )}
       {open === 'suit' && (
@@ -196,6 +221,7 @@ const Table = ({ state, isHost, settings, onSettings, coach }) => {
       )}
       {open === 'chat' && !game.isPublic && <Chat messages={messages} onSend={(text) => send('chat message', text)} onClose={() => setOpen(null)} />}
     </main>
+    </TurnNote.Provider>
   );
 };
 

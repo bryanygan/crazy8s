@@ -1,6 +1,6 @@
 // The rules the player sees before they play. The server has the final say:
 // keep this in step with backend/src/models/game.js.
-import { article, oneOf, parseCard, rankName } from './cards';
+import { article, oneOf, parseCard, rankName, suitName } from './cards';
 
 const has = (cards, card) => cards.some(c => c.id === card.id);
 
@@ -60,8 +60,13 @@ export const whatFits = (game) => {
 
 // Hints share one line, so keep them short
 export const whyNot = (selected, game) => {
-  if (selected.length) return `Only another ${rankName(selected.at(-1).rank)} can go on top`;
-  return `Needs ${whatFits(game)}`;
+  if (!selected.length) return `Needs ${whatFits(game)}`;
+  const { rank, suit } = selected.at(-1);
+  const name = rankName(rank);
+  if (keepsTurn(selected, countPlayersInRound(game))) return `Needs a ${oneOf(suit)}, ${article(name)} ${name} or any 8`;
+  if (rank === 'Ace') return `Needs an ace or the 2 of ${suitName(suit)}`;
+  if (rank === '2') return `Needs a 2 or the ace of ${suitName(suit)}`;
+  return `Needs another ${name}`;
 };
 
 // Picks or drops a card. Dropping one also drops any later card that relied on it.

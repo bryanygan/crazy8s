@@ -257,3 +257,25 @@ describe('what players are told about a move', () => {
         expect(lastMove(game, 'a', [ace])).toMatchObject({ owed: 4, skipped: [] });
     });
 });
+
+describe('drawing and penalties', () => {
+    test('a second draw after a penalty is refused, and the turn stays yours', () => {
+        const game = table(2, { hands: { a: [card('9', 'Spades')] }, top: card('Ace', 'Hearts') });
+        game.drawStack = 4;
+        expect(game.drawCards('a').drawnCards).toHaveLength(4);
+        expect(game.drawCards('a').success).toBe(false);
+        expect(game.getPlayerById('a').hand).toHaveLength(5);
+        expect(game.getCurrentPlayer().id).toBe('a');
+        expect(game.passTurnAfterDraw('a').success).toBe(true);
+        expect(game.getCurrentPlayer().id).toBe('b');
+    });
+
+    test('an 8 fits an ordinary turn but never answers a penalty', () => {
+        const game = table(2, { hands: { a: [card('8', 'Hearts')] }, top: card('2', 'Hearts') });
+        expect(game.playerHasPlayableCard('a')).toBe(true);
+        game.drawStack = 2;
+        expect(game.playerHasPlayableCard('a')).toBe(false);
+        game.getPlayerById('a').hand.push(card('Ace', 'Hearts'));
+        expect(game.playerHasPlayableCard('a')).toBe(true);
+    });
+});
