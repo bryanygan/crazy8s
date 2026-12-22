@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CardFace } from './Card';
 import Chat from './Chat';
 import Dialog from './Dialog';
+import Flight from './Flight';
 import Hand from './Hand';
 import Menu from './Menu';
 import Phrases from './Phrases';
@@ -11,8 +12,10 @@ import Seat from './Seat';
 import SuitPicker from './SuitPicker';
 import { SuitClock } from './SuitMark';
 import Trail from './Trail';
-import { cardName, parseCard, sortHand } from '../game/cards';
-import { isPlayable, suitInPlay, togglePick, whatFits, whyNot } from '../game/rules';
+import { cardName, sortHand } from '../game/cards';
+import { useLanding } from '../hooks/useLanding';
+import { useRoomColour } from '../hooks/useRoomColour';
+import { isPlayable, togglePick, whatFits, whyNot } from '../game/rules';
 
 // Everyone else in turn order, starting with the player after me
 const othersInOrder = (players, me) => {
@@ -32,7 +35,10 @@ const Table = ({ state, isHost, settings, onSettings }) => {
   const myself = game.players.find(p => p.id === me);
   const between = game.gameState === 'playing' && !game.tournament.roundInProgress;
   const lastMove = game.trail?.at(-1)?.id;
-  const top = parseCard(game.topCard);
+  const { flying, land, top, suit, trail } = useLanding(game);
+  useRoomColour(suit);
+  const tableRef = useRef(null);
+  const launchedRef = useRef(null); // where my last cards left my hand
   const isIdle = game.idle?.includes(me);
   const canPlaySomething = hand.some(card => isPlayable(card, [], game));
 
@@ -64,6 +70,12 @@ const Table = ({ state, isHost, settings, onSettings }) => {
   };
 
   const play = (declaredSuit) => {
+    launchedRef.current = selected.map(({ id, rank, suit: s }) => {
+      const card = tableRef.current.querySelector(`[data-card="${CSS.escape(id)}"]`);
+      const box = card.getBoundingClientRect();
+      const pile = tableRef.current.querySelector('.top-card');
+      return { rank, suit: s, x: box.left + box.width / 2, y: box.top + box.height / 2, scale: card.offsetWidth / pile.offsetWidth };
+    });
     send('playCard', { cards: selected, declaredSuit });
     setOpen(null);
     setSelected([]);
@@ -85,10 +97,14 @@ const Table = ({ state, isHost, settings, onSettings }) => {
   const nextGame = () => playNow();
   const drawLabel = mustDecide ? 'Pass' : `Draw${game.drawStack ? ` ${game.drawStack}` : ''}`;
   const drawOrPass = () => send(mustDecide ? 'passTurnAfterDraw' : 'drawCard');
+  // A bot may have played something else for me, so check these are the same cards
+  const launched = launchedRef.current;
+  const from = flying?.playerId === me && launched?.length === flying.cards.length
+    && flying.cards.every((c, i) => c.rank === launched[i].rank && c.suit === launched[i].suit) ? launched : null;
   const unread = !game.isPublic && messages.length > read && open !== 'chat';
 
   return (
-    <main className="table" data-my-turn={myTurn || undefined}>
+    <main className="table" ref={tableRef} data-my-turn={myTurn || undefined}>
       <header className="table-bar">
         <span>Round {game.roundNumber}</span>
         <span>
@@ -101,15 +117,15 @@ const Table = ({ state, isHost, settings, onSettings }) => {
         {othersInOrder(game.players, me).map(p => <Seat key={p.id} player={p} isTurn={p.id === game.currentPlayerId} />)}
       </ul>
 
-      <Trail game={game} me={me} />
+      <Trail game={{ ...game, trail }} me={me} />
 
       <div className="centre">
-        <SuitClock suit={suitInPlay(game)} clock={clock} />
+        <SuitClock suit={suit} clock={clock} />
         <div className="piles">
           <button type="button" className="draw-pile" disabled={!myTurn || mustDecide} onClick={drawOrPass} aria-label="Draw from the pile">
             <span>{game.drawStack ? `+${game.drawStack}` : ''}</span>
           </button>
-          <span key={lastMove} className="top-card" role="img" aria-label={`Top card, ${cardName(top)}. Suit in play, ${suitInPlay(game).toLowerCase()}`}>
+          <span className="top-card" role="img" aria-label={`Top card, ${cardName(top)}. Suit in play, ${suit.toLowerCase()}`}>
             <CardFace card={top} />
           </span>
         </div>
@@ -145,8 +161,10 @@ const Table = ({ state, isHost, settings, onSettings }) => {
 
       {spoken && <p className="spoken" key={messages.length} role="status">{spoken.playerId === me ? 'You' : spoken.name}: {spoken.text}</p>}
 
-      {between && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} />}
-      {game.gameState === 'finished' && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} />}
+      {flying && <Flight key={flying.id} move={flying} from={from} onLand={land} />}
+
+      {between && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} />}
+      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} />}
       {isIdle && !between && game.gameState === 'playing' && (
         <Dialog title="Still there?">
           <p>You missed a couple of turns, so a bot is playing for you.</p>

@@ -1,21 +1,11 @@
 import { useEffect } from 'react';
 import { useGame } from '../hooks/useGame';
 import { timerSettings, useSettings } from '../hooks/useSettings';
-import { suitInPlay } from '../game/rules';
 import Home from './Home';
 import Matching from './Matching';
 import Table from './Table';
 import Toasts from './Toasts';
 import WaitingRoom from './WaitingRoom';
-
-// The whole page, including the phone's own status bar, takes the suit's colour
-const useRoomColour = (suit) => {
-  useEffect(() => {
-    document.documentElement.dataset.room = suit;
-    const colour = getComputedStyle(document.documentElement).getPropertyValue('--room').trim();
-    if (colour) document.querySelector('meta[name=theme-color]')?.setAttribute('content', colour);
-  }, [suit]);
-};
 
 const App = () => {
   const state = useGame();
@@ -24,7 +14,9 @@ const App = () => {
   const inRoom = game?.gameState === 'waiting';
   const isHost = !game?.isPublic && game?.gameCreator === me;
 
-  useRoomColour(game && !inRoom ? suitInPlay(game) : 'Hearts');
+  useEffect(() => {
+    if (me) send('botSpeed', { speed: settings.botSpeed });
+  }, [me, send, settings.botSpeed]);
 
   const onSettings = (changes) => {
     changeSettings(changes);

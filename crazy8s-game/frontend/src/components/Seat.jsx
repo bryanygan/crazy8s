@@ -12,7 +12,7 @@ const label = (player) => {
 };
 
 const Seat = ({ player, isTurn }) => (
-  <li className="seat" data-turn={isTurn || undefined} data-idle={player.isSafe || player.isEliminated || undefined}>
+  <li className="seat" data-player={player.id} data-turn={isTurn || undefined} data-idle={player.isSafe || player.isEliminated || undefined}>
     <span className="seat-backs" aria-hidden="true">
       {Array.from({ length: Math.min(player.handSize, MAX_BACKS) }, (_, i) => <i key={i} />)}
     </span>

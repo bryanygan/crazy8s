@@ -15,7 +15,9 @@ const DEFAULTS = {
     absentGraceMs: 20 * 1000, // how long a dropped player has before the server plays for them
     lobbyGraceMs: 60 * 1000, // how long a dropped player keeps their place before the game starts
     absentMoveMs: 2500, // pause before each move the server makes for them
-    botMoveMs: [600, 1500], // how long a bot seems to think, at least and at most
+    botMoveMs: { slow: [2800, 4500], normal: [1500, 2800], fast: [500, 1300] }, // how long bots seem to think, at least and at most
+    // Extra time to watch the last play land. Matches the animation in the frontend's Flight.jsx.
+    showPlayMs: (cards) => (cards > 1 ? 1200 + cards * 260 : 550),
     matchWaitMs: 10 * 1000, // how long "Play now" waits for people before adding bots
     emptyGameTtlMs: 10 * 60 * 1000, // how long a game with nobody connected is kept
     createCooldownMs: 2000,
@@ -53,6 +55,7 @@ const attachGameServer = (io, options = {}) => {
             turnStartedAt: Date.now(),
             turnPlayerId: null,
             botDelay: 0,
+            botTimer: null,
             emptySince: null
         };
         rooms.set(game.id, room);
@@ -63,6 +66,7 @@ const attachGameServer = (io, options = {}) => {
 
     const removeRoom = (room) => {
         clearTimeout(room.game.nextRoundTimer);
+        clearTimeout(room.botTimer);
         room.game.onEvent = null;
         for (const seat of room.seats.values()) {
             seatsByToken.delete(seat.token);
@@ -84,6 +88,7 @@ const attachGameServer = (io, options = {}) => {
             disconnectedAt: null,
             left: false,
             isBot: false,
+            botSpeed: 'normal',
             misses: 0, // turns in a row the clock ran out on
             guest: null
         };
@@ -247,13 +252,29 @@ const attachGameServer = (io, options = {}) => {
 
     // --- Turn clock ---
 
+    // Everyone at the table can choose, and the slowest choice wins. Bots get
+    // one step quicker once every person is out of the round.
+    const botDelay = (room) => {
+        const speeds = ['slow', 'normal', 'fast'];
+        const people = connectedSeats(room);
+        const slowest = people.length ? Math.min(...people.map(seat => speeds.indexOf(seat.botSpeed))) : 1;
+        const inRound = room.game.playersInRound();
+        const watching = !people.some(seat => inRound.some(p => p.id === seat.playerId));
+        const [least, most] = config.botMoveMs[speeds[Math.min(2, slowest + (watching ? 1 : 0))]];
+        const lastMove = room.trail.at(-1);
+        return crypto.randomInt(least, most + 1) + (lastMove?.type === 'played' ? config.showPlayMs(lastMove.cards.length) : 0);
+    };
+
     const resetTurn = (room) => {
         room.turnStartedAt = Date.now();
         room.turnPlayerId = room.game.getCurrentPlayer()?.id ?? null;
-        // Nobody wants to watch bots think once every person is out of the round
-        const [least, most] = config.botMoveMs;
-        const peopleLeft = room.game.playersInRound().some(p => room.seats.get(p.id)?.socket);
-        room.botDelay = peopleLeft ? crypto.randomInt(least, most + 1) : Math.min(least, 400);
+        room.botDelay = botDelay(room);
+        clearTimeout(room.botTimer);
+        if (room.seats.get(room.turnPlayerId)?.isBot) {
+            // The ticker alone would make bots move on whole seconds, like a metronome
+            room.botTimer = setTimeout(() => updateRoom(room), room.botDelay + 5);
+            room.botTimer.unref();
+        }
         sendClock(room);
     };
 
@@ -354,16 +375,15 @@ const attachGameServer = (io, options = {}) => {
         else sendClock(room);
     };
 
-    const ticker = setInterval(() => {
-        const now = Date.now();
-        for (const room of [...rooms.values()]) {
-            try {
-                tickRoom(room, now);
-            } catch (error) {
-                logger.error(`Game ${room.game.id} failed to update:`, error);
-            }
+    const updateRoom = (room) => {
+        try {
+            tickRoom(room, Date.now());
+        } catch (error) {
+            logger.error(`Game ${room.game.id} failed to update:`, error);
         }
-    }, config.tickMs);
+    };
+
+    const ticker = setInterval(() => [...rooms.values()].forEach(updateRoom), config.tickMs);
 
     // --- Player actions ---
 
@@ -548,6 +568,10 @@ const attachGameServer = (io, options = {}) => {
             dropSeat(target);
             if (theirs) theirs.emit('removed');
             broadcast(room);
+        });
+
+        onSeated('botSpeed', (seat, room, data) => {
+            if (Object.hasOwn(config.botMoveMs, data.speed)) seat.botSpeed = data.speed;
         });
 
         // Somebody the bot was covering for is at the table again

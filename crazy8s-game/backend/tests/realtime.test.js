@@ -7,11 +7,14 @@ const { isDecent } = require('../src/realtime/strangers');
 
 let server, games, clients;
 
+const INSTANT = { slow: [0, 1], normal: [0, 1], fast: [0, 1] };
+
 const startServer = async (options = {}) => {
     server = http.createServer();
     games = attachGameServer(new Server(server), {
         tickMs: 20,
         createCooldownMs: 0,
+        showPlayMs: () => 0,
         ...options
     });
     await new Promise(resolve => server.listen(0, resolve));
@@ -387,7 +390,7 @@ describe('coming and going', () => {
 });
 
 describe('playing with strangers', () => {
-    const quick = { matchWaitMs: 60, botMoveMs: [0, 1], eventBurst: 10000 };
+    const quick = { matchWaitMs: 60, botMoveMs: INSTANT, eventBurst: 10000 };
     const playNow = async (playerName = 'Me', extra = {}) => {
         const client = await open();
         client.socket.emit('quickPlay', { playerName, ...extra });
@@ -500,6 +503,20 @@ describe('playing with strangers', () => {
         await until(() => !me.state.idle.length, 'back');
     });
 
+    test('bots go at the slowest speed anybody at the table picked', async () => {
+        await startServer({ ...quick, matchWaitMs: 200, botMoveMs: { slow: [300, 300], normal: [200, 200], fast: [100, 100] } });
+        const [a, b] = [await playNow('Ann'), await playNow('Bo')];
+        a.socket.emit('botSpeed', { speed: 'fast' });
+        a.socket.emit('botSpeed', { speed: 'constructor' });
+        b.socket.emit('botSpeed', { speed: 'slow' });
+        await playing(b);
+        expect(roomOf(a).botDelay).toBe(300);
+        b.socket.emit('leaveGame', {});
+        await waitFor(b, 'leftGame');
+        roomOf(a).turnStartedAt = 0; // on to the next turn
+        await until(() => roomOf(a).botDelay === 100, 'the remaining choice');
+    });
+
     test('rude names are refused, ordinary ones are not', async () => {
         await startServer(quick);
         const client = await open();
@@ -527,7 +544,7 @@ describe('private rooms', () => {
     });
 
     test('the host can add bots, remove players and play again', async () => {
-        await startServer({ botMoveMs: [0, 1] });
+        await startServer({ botMoveMs: INSTANT });
         const [host, guest] = await lobby(2);
         host.socket.emit('removePlayer', { playerId: guest.seat.playerId });
         await waitFor(guest, 'removed');

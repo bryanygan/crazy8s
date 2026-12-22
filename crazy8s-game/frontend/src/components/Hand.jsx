@@ -55,6 +55,7 @@ const Hand = ({ cards, selected, canPick, onPick }) => {
               key={card.id}
               type="button"
               className="hand-card"
+              data-card={card.id}
               style={place(i, position >= 0)}
               data-dim={!canPick(card) || undefined}
               aria-pressed={position >= 0}

@@ -38,6 +38,17 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
           onChange={(turnSeconds) => onSettings({ turnSeconds })}
         />
       )}
+      {game.players.some(p => p.isBot) && (
+        <Choice
+          label="Bot speed"
+          value={settings.botSpeed}
+          options={[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]}
+          onChange={(botSpeed) => onSettings({ botSpeed })}
+        />
+      )}
+      {game.players.some(p => p.isBot) && game.players.filter(p => !p.isBot).length > 1 && (
+        <p className="menu-note">Bots go at the slowest speed anyone here picks.</p>
+      )}
       {!game.isPublic && <p className="menu-id">Room code <strong>{game.gameId}</strong></p>}
       <button type="button" className="button" onClick={onClose}>Back to the game</button>
       <button type="button" className="button button-quiet" onClick={() => setLeaving(true)}>Leave game</button>
