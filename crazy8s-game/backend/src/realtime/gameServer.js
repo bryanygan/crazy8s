@@ -5,6 +5,7 @@ const { playTurn, forfeitTurn } = require('./autoPlayer');
 const { cleanName, cleanChat, cleanTimerSettings, cleanCards, RateLimiter } = require('./input');
 
 const MAX_PLAYERS = 4;
+const TRAIL_LENGTH = 6; // recent moves shown to players
 
 const DEFAULTS = {
     tickMs: 1000,
@@ -37,6 +38,8 @@ const attachGameServer = (io, options = {}) => {
             game,
             seats: new Map(),
             timer: cleanTimerSettings(),
+            trail: [],
+            moves: 0,
             turnStartedAt: Date.now(),
             turnPlayerId: null,
             emptySince: null
@@ -133,7 +136,7 @@ const attachGameServer = (io, options = {}) => {
     };
 
     const broadcast = (room) => {
-        io.to(room.game.id).emit('gameUpdate', room.game.getGameState());
+        io.to(room.game.id).emit('gameUpdate', { ...room.game.getGameState(), trail: room.trail });
         room.seats.forEach(sendHand);
     };
 
@@ -149,10 +152,26 @@ const attachGameServer = (io, options = {}) => {
         });
     };
 
+    const addToTrail = (room, move) => {
+        room.trail = [...room.trail, { id: ++room.moves, ...move }].slice(-TRAIL_LENGTH);
+    };
+
     const onGameEvent = (room, name, data) => {
         const { game } = room;
         const everyone = io.to(game.id);
-        if (name === 'playerSafe') {
+        if (name === 'played') {
+            addToTrail(room, {
+                type: 'played',
+                playerId: data.player.id,
+                cards: data.cards.map(({ rank, suit }) => ({ rank, suit })),
+                suit: data.suit,
+                owed: data.owed,
+                reversed: data.reversed,
+                skipped: data.skipped.map(p => p.id)
+            });
+        } else if (name === 'drew') {
+            addToTrail(room, { type: 'drew', playerId: data.player.id, count: data.count, penalty: data.penalty });
+        } else if (name === 'playerSafe') {
             everyone.emit('playerSafe', {
                 playerId: data.player.id,
                 playerName: data.player.name,
@@ -161,6 +180,7 @@ const attachGameServer = (io, options = {}) => {
         } else if (name === 'roundEnded') {
             everyone.emit('roundEnded', data);
         } else if (name === 'roundStarted') {
+            room.trail = [];
             everyone.emit('roundStarted', { round: data.round, message: `Round ${data.round} has started` });
             resetTurn(room);
             broadcast(room);
@@ -202,7 +222,7 @@ const attachGameServer = (io, options = {}) => {
         const deadline = turnDeadline(room);
         const timeLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
         const isWarning = timeLeft !== null && timeLeft <= room.timer.timerWarningTime;
-        io.to(room.game.id).emit('timerUpdate', { timeLeft, isWarning });
+        io.to(room.game.id).emit('timerUpdate', { timeLeft, isWarning, total: room.timer.timerDuration });
     };
 
     // Call after anything that may have moved the game on
@@ -324,7 +344,6 @@ const attachGameServer = (io, options = {}) => {
             const room = createRoom(new Game([playerId], [name], playerId));
             seatSocket(createSeat(room, playerId), socket);
             logger.info(`Game ${room.game.id} created`);
-            socket.emit('success', `Game created! Game ID: ${room.game.id}`);
             broadcast(room);
         });
 
@@ -343,7 +362,6 @@ const attachGameServer = (io, options = {}) => {
             game.players.push(joined);
             game.activePlayers.push(joined);
             seatSocket(createSeat(room, playerId), socket);
-            socket.emit('success', `Joined game ${game.id}!`);
             broadcast(room);
         });
 
@@ -400,7 +418,6 @@ const attachGameServer = (io, options = {}) => {
             logger.info(`Game ${game.id} started with ${game.players.length} players`);
             resetTurn(room);
             broadcast(room);
-            io.to(game.id).emit('success', 'Game started!');
         });
 
         onHost('updateTimerSettings', (seat, room, data) => {
@@ -415,7 +432,6 @@ const attachGameServer = (io, options = {}) => {
             const { name } = player(seat);
             const result = room.game.playCard(seat.playerId, cards, data.declaredSuit);
             if (!result.success) return fail(result.error);
-            socket.emit('success', result.message);
             socket.to(room.game.id).emit('cardPlayed', { playerName: name, playerId: seat.playerId, message: result.message });
             afterMove(room, { played: true });
         });
@@ -474,6 +490,7 @@ const attachGameServer = (io, options = {}) => {
             if (!game.getPlayAgainVotingStatus().canStartGame) return fail('Waiting for everyone to vote');
             const result = game.resetForNewGame();
             if (!result.success) return fail(result.error);
+            room.trail = [];
             // Players who had gone are not dealt in, so their seats go too
             [...room.seats.values()].filter(s => !player(s)).forEach(dropSeat);
             resetTurn(room);
