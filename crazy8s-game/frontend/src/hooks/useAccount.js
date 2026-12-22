@@ -26,6 +26,7 @@ const call = async (method, path, body) => {
 // `available` is false while the server has accounts switched off
 export const useAccount = ({ available, send }) => {
   const [account, setAccount] = useState(null);
+  const [keptClaim, setKeptClaim] = useState(null); // the guest game that signing in saved
 
   const forget = useCallback(() => {
     session.clear();
@@ -49,7 +50,9 @@ export const useAccount = ({ available, send }) => {
   const askForCode = useCallback(async (email) => (await call('POST', '/code', { email })).request, []);
 
   const signIn = useCallback(async (request, code) => {
-    const result = await call('POST', '/session', { request, code, name: savedName(), claim: claim.get() ?? undefined });
+    const lastGame = claim.get();
+    const result = await call('POST', '/session', { request, code, name: savedName(), claim: lastGame ?? undefined });
+    if (result.kept) setKeptClaim(lastGame);
     session.set(result.token);
     claim.clear();
     if (!savedName()) saveName(result.account.name);
@@ -67,5 +70,5 @@ export const useAccount = ({ available, send }) => {
     forget();
   }, [forget]);
 
-  return { available, account, refresh, askForCode, signIn, signOut, remove };
+  return { available, account, keptClaim, refresh, askForCode, signIn, signOut, remove };
 };

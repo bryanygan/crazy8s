@@ -579,9 +579,9 @@ describe('results for accounts', () => {
         return {
             saved,
             find: async (session) => (session ? { _id: `account of ${session}` } : null),
-            saveResults: save ?? (async (rows) => {
-                saved.push(rows);
-                return new Map(rows.filter(row => !row.accountId).map(row => [row.playerId, `claim of ${row.playerId}`]));
+            prepareResults: (rows) => ({
+                claims: new Map(rows.filter(row => !row.accountId).map(row => [row.playerId, `claim of ${row.playerId}`])),
+                save: save ?? (async () => { saved.push(rows); })
             })
         };
     };

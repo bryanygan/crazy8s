@@ -47,6 +47,11 @@ const signIn = async (email, extra = {}) => {
     return (await post('/session', { request: id, code: sent.at(-1).code, ...extra }).expect(200)).body;
 };
 const me = (token) => request(api.app).get('/api/account').set('Authorization', `Bearer ${token}`);
+const saveResults = async (people) => {
+    const { claims, save } = api.accounts.prepareResults(people);
+    await save();
+    return claims;
+};
 const wrong = (code) => (code === '000000' ? '111111' : '000000');
 
 describe('signing in', () => {
@@ -175,7 +180,7 @@ describe('sessions', () => {
         const bo = await signIn('bo@example.com');
         const { _id: annId } = await database.db.collection('accounts').findOne({ email: 'ann@example.com' });
         const { _id: boId } = await database.db.collection('accounts').findOne({ email: 'bo@example.com' });
-        await api.accounts.saveResults([{ playerId: 'p1', accountId: annId, won: true }, { playerId: 'p2', accountId: boId, won: false }]);
+        await saveResults([{ playerId: 'p1', accountId: annId, won: true }, { playerId: 'p2', accountId: boId, won: false }]);
         await request(api.app).delete('/api/account').set('Authorization', `Bearer ${ann.token}`).expect(200);
         await me(ann.token).expect(401);
         const left = {};
@@ -190,7 +195,7 @@ describe('results', () => {
     const played = async (accountId, wins) => {
         for (const [i, won] of wins.entries()) {
             clock += 1000;
-            await api.accounts.saveResults([{ playerId: `${accountId}-${i}`, accountId, won }]);
+            await saveResults([{ playerId: `${accountId}-${i}`, accountId, won }]);
         }
     };
 
@@ -201,17 +206,22 @@ describe('results', () => {
         expect((await me(token)).body.stats).toEqual({ played: 6, won: 5, streak: 2, bestStreak: 3 });
     });
 
-    test('saving the same game twice counts it once', async () => {
-        const { token } = await signIn('ann@example.com');
+    test('saving a game again changes nothing, not even the streak or a claim already used', async () => {
+        const first = api.accounts.prepareResults([{ playerId: 'p1', won: true }]);
+        await first.save();
+        const { token } = await signIn('ann@example.com', { claim: first.claims.get('p1') });
         const { _id } = await database.db.collection('accounts').findOne({});
-        const row = { playerId: 'p1', accountId: _id, won: true };
-        await api.accounts.saveResults([row]);
-        await api.accounts.saveResults([row]);
-        expect((await me(token)).body.stats.played).toBe(1);
+        clock += 1000;
+        await saveResults([{ playerId: 'p2', accountId: _id, won: false }]);
+        const before = (await me(token)).body.stats;
+        expect(before).toEqual({ played: 2, won: 1, streak: 0, bestStreak: 1 });
+        clock += 1000;
+        await first.save();
+        expect((await me(token)).body.stats).toEqual(before);
     });
 
     test('a guest can keep the game they just finished, once, for a day', async () => {
-        const claims = await api.accounts.saveResults([{ playerId: 'p1', won: true }, { playerId: 'p2', won: false }]);
+        const claims = await saveResults([{ playerId: 'p1', won: true }, { playerId: 'p2', won: false }]);
         const ann = await signIn('ann@example.com', { claim: claims.get('p1') });
         expect(ann).toMatchObject({ kept: true, account: { stats: { played: 1, won: 1 } } });
         expect(await signIn('bo@example.com', { claim: claims.get('p1') })).toMatchObject({ kept: false, account: { stats: { played: 0 } } });
@@ -250,7 +260,7 @@ describe('when something is down', () => {
 test('a backup can be restored into an empty database, and nowhere else', async () => {
     const { token } = await signIn('ann@example.com', { name: 'Ann' });
     const { _id } = await database.db.collection('accounts').findOne({});
-    await api.accounts.saveResults([{ playerId: 'p1', accountId: _id, won: true }]);
+    await saveResults([{ playerId: 'p1', accountId: _id, won: true }]);
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crazy8s-')), 'backup.gz');
     expect(await save(database.db, file)).toEqual({ accounts: 1, results: 1 });
     await expect(save(database.db, file)).rejects.toThrow(/EEXIST/);

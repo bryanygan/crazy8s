@@ -63,7 +63,7 @@ const App = () => {
   } else if (inRoom) {
     screen = <WaitingRoom game={game} me={me} isHost={isHost} settings={settings} onSettings={onSettings} send={send} onLeave={leave} />;
   } else {
-    screen = <Table state={state} isHost={isHost} settings={settings} onSettings={onSettings} signedIn={Boolean(account.account)} onAccount={openAccount} />;
+    screen = <Table state={state} isHost={isHost} settings={settings} onSettings={onSettings} signedIn={Boolean(account.account)} keptClaim={account.keptClaim} onAccount={openAccount} />;
   }
 
   return <>{screen}{accountOpen && <Account account={account} onClose={() => setAccountOpen(false)} />}<Toasts toasts={toasts} /></>;

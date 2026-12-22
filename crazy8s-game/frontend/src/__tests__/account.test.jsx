@@ -98,6 +98,8 @@ test('an ended session signs you out, a broken server does not', async () => {
 test.each([
   ['a guest can keep a game that counted', { result: { saved: true, claim: 'c' } }, 'Sign in to keep this result'],
   ['a saved game says so', { result: { saved: true, claim: null }, signedIn: true }, 'This game is saved to your account.'],
+  ['a guest game is saved once signing in has kept it', { result: { saved: true, claim: 'c' }, signedIn: true, keptClaim: 'c' }, 'This game is saved to your account.'],
+  ['a guest game that signing in did not keep says so', { result: { saved: true, claim: 'c' }, signedIn: true, keptClaim: null }, "Sorry, this game couldn't be saved to your account."],
   ['a failed save says so', { result: { saved: false, claim: null }, signedIn: true }, "Sorry, this game couldn't be saved to your account."]
 ])('%s', (_, props, text) => {
   const game = { isPublic: true, players: [], tournament: { winner: { id: 'A', name: 'Ann' } } };

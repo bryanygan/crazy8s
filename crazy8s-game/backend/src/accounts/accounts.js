@@ -129,7 +129,7 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
     };
 
     const describe = async ({ _id, email, name }) => {
-        const games = await results.find({ accountId: _id }, { projection: { won: 1 } }).sort({ finishedAt: 1 }).toArray();
+        const games = await results.find({ accountId: _id }, { projection: { won: 1 } }).sort({ finishedAt: 1, _id: 1 }).toArray();
         const wins = games.map(game => game.won);
         return { email, name, stats: { played: wins.length, won: wins.filter(Boolean).length, ...streaks(wins) } };
     };
@@ -146,10 +146,10 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
 
     // --- Results. Stats are worked out from these, so the two can't disagree ---
 
-    // Saves one row for each person. A guest gets a claim in return, which lets
-    // them add the game to an account they make within a day. A seat's id is
-    // used once, so saving the same game again changes nothing.
-    const saveResults = async (people) => {
+    // One row for each person. A guest gets a claim, which lets them add the
+    // game to an account they make within a day. Everything is decided here, and
+    // a seat's id is used once, so `save` can safely be repeated if it fails.
+    const prepareResults = (people) => {
         const claims = new Map();
         const rows = people.map(({ playerId, accountId, ...result }) => {
             const row = { _id: playerId, ...result, accountId: accountId ?? null, finishedAt: at() };
@@ -158,8 +158,8 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
             claims.set(playerId, claim);
             return { ...row, claim: hash(claim), expiresAt: at(CLAIM_MS) };
         });
-        await results.bulkWrite(rows.map(row => ({ replaceOne: { filter: { _id: row._id }, replacement: row, upsert: true } })));
-        return claims;
+        const save = () => results.bulkWrite(rows.map(({ _id, ...row }) => ({ updateOne: { filter: { _id }, update: { $setOnInsert: row }, upsert: true } })));
+        return { claims, save };
     };
 
     const keepResult = async (accountId, claim) => {
@@ -171,7 +171,7 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
         return modifiedCount === 1;
     };
 
-    return { requestCode, signIn, find, describe, signOut, remove, saveResults };
+    return { requestCode, signIn, find, describe, signOut, remove, prepareResults };
 };
 
 module.exports = { createAccounts, Refused };

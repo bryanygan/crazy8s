@@ -277,17 +277,19 @@ const attachGameServer = (io, options = {}) => {
             players: game.players.length,
             rounds: game.currentRound
         }));
-        let claims = null;
-        for (let tries = 0; !claims && tries < 3; tries++) {
+        const { claims, save } = config.accounts.prepareResults(rows);
+        let saved = false;
+        for (let tries = 0; !saved && tries < 3; tries++) {
             if (tries) await new Promise(resolve => setTimeout(resolve, config.resultRetryMs).unref());
             try {
-                claims = await config.accounts.saveResults(rows);
+                await save();
+                saved = true;
             } catch (error) {
                 logger.error(`The result of ${game.id} was not saved: ${error.name}`);
             }
         }
         for (const seat of people) {
-            seat.socket?.emit('resultSaved', { saved: Boolean(claims), claim: claims?.get(seat.playerId) ?? null });
+            seat.socket?.emit('resultSaved', { saved, claim: (saved && claims.get(seat.playerId)) || null });
         }
     };
 
