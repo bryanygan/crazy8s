@@ -8,15 +8,25 @@ const favouriteSuit = (hand) => {
     return SUITS.reduce((best, suit) => (count(suit) > count(best) ? suit : best));
 };
 
+// All the cards of one rank, starting with one that fits and ending on the suit
+// this hand has most of
+const stackFrom = (hand, first, suit) => {
+    const rest = hand.filter(card => card.rank === first.rank && card !== first);
+    return [first, ...rest.sort((a, b) => (a.suit === suit) - (b.suit === suit))];
+};
+
 const isTurn = (game, playerId) => game.getCurrentPlayer()?.id === playerId;
 
 const tryToPlay = (game, playerId) => {
     const { hand } = game.getPlayerById(playerId);
     const suit = favouriteSuit(hand);
-    // Keep 8s for when nothing else fits
-    const options = [...hand].sort((a, b) => (a.rank === '8') - (b.rank === '8'));
-    for (const card of options) {
-        const result = game.playCard(playerId, [card], suit);
+    // Most cards at once is best. Keep 8s for when nothing else fits.
+    const options = [
+        ...hand.filter(card => card.rank !== '8').map(card => stackFrom(hand, card, suit)).sort((a, b) => b.length - a.length),
+        ...hand.filter(card => card.rank === '8').map(card => [card])
+    ];
+    for (const cards of options) {
+        const result = game.playCard(playerId, cards, suit);
         if (result.success) return result;
     }
     return null;
@@ -33,7 +43,7 @@ const finishTurn = (game, playerId) => {
     if (!game.passTurnAfterDraw(playerId).success) game.nextPlayer();
 };
 
-// A sensible full turn, for players who have gone.
+// A sensible full turn, for bots and for players who have gone.
 const playTurn = (game, playerId) => {
     let played = tryToPlay(game, playerId);
     if (played) return { played, drew: 0 };

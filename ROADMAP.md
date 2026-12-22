@@ -145,12 +145,12 @@ The roadmap assumes the recommended answer to each.
 
 ### Phase 3: Play with strangers
 
-- [ ] Build a bot that uses the same rules and limits as a player.
-- [ ] **Play now:** join a queue, wait briefly, fill with bots, start.
-- [ ] Private rooms: short code, share link (`/join/CODE`), real lobby, host controls.
-- [ ] Handle leaving: a bot takes the seat; repeat leavers wait before queueing again.
-- [ ] Rebuild Home (Play now, Private room, Learn) and Results (play again, next game).
-- [ ] Preset phrases, mute, report, and a name filter.
+- [x] Build a bot that uses the same rules and limits as a player.
+- [x] **Play now:** join a queue, wait briefly, fill with bots, start.
+- [x] Private rooms: short code, share link (`/join/CODE`), real lobby, host controls.
+- [x] Handle leaving: a bot takes the seat; repeat leavers wait before queueing again.
+- [x] Rebuild Home (Play now, Private room) and Results (play again, next game).
+- [x] Preset phrases, mute, report, and a name filter. Reports only go to the server log for now.
 
 **Done when:** one person alone can press Play now and finish a game, and a group can play together without help.
 
@@ -181,7 +181,7 @@ Use the **real table** and the **real rules** with scripted hands. About three m
 | 6. Stacking | Plays several cards of one rank together |
 
 - [ ] Share one rules module between server, client and tutorial.
-- [ ] Offer it on first visit, and end with a game against bots.
+- [ ] Offer it on first visit, add "Learn" to Home, and end with a game against bots.
 - [ ] Add one-time tips in a player's first real game, for people who skip the tutorial.
 - [ ] Add a one-screen rules reference available during a game.
 - [ ] Delete the old `src/tutorial/`.

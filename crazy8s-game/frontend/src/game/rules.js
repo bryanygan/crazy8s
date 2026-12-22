@@ -19,13 +19,19 @@ const canStart = (card, game) => {
   return card.rank === '8' || card.rank === top.rank || card.suit === suitInPlay(game);
 };
 
-// Would you still have the turn after playing these?
-export const keepsTurn = (stack, playersInRound) => {
+// How many players the turn moves on by after these cards (0 = play again)
+const turnSteps = (stack, playersInRound) => {
   const last = stack.at(-1)?.rank;
-  if (last !== 'Jack' && last !== 'Queen') return false;
-  if (playersInRound === 2) return true;
-  return stack.filter(card => card.rank === 'Queen').length % 2 === 0;
+  if (playersInRound === 2) return last === 'Jack' || last === 'Queen' ? 0 : 1;
+  // Only the run at the end counts: anything before it was used up getting the turn back
+  const run = stack.length - 1 - stack.findLastIndex(card => card.rank !== last);
+  if (last === 'Queen') return run % 2; // pairs cancel out
+  if (last === 'Jack') return (run + 1) % playersInRound; // each skips one more player
+  return 1;
 };
+
+// Would the turn come back to you after playing these?
+export const keepsTurn = (stack, playersInRound) => turnSteps(stack, playersInRound) === 0;
 
 const canFollow = (stack, card, playersInRound) => {
   const last = stack.at(-1);
@@ -52,14 +58,10 @@ export const whatFits = (game) => {
   return rank === '8' ? `a ${suit} or any 8` : `a ${suit}, ${article(rank)} ${rank} or any 8`;
 };
 
-export const whyNot = (card, selected, game) => {
-  if (selected.length) {
-    const last = rankName(selected.at(-1).rank);
-    return `Only another ${last} can go on that ${last}.`;
-  }
-  if (game.drawStack > 0) return `You owe ${game.drawStack} cards. To pass them on, play ${whatFits(game)}.`;
-  const rank = rankName(card.rank);
-  return `That ${rank} is a ${oneOf(card.suit)}. Play ${whatFits(game)}.`;
+// Hints share one line, so keep them short
+export const whyNot = (selected, game) => {
+  if (selected.length) return `Only another ${rankName(selected.at(-1).rank)} can go on top`;
+  return `Needs ${whatFits(game)}`;
 };
 
 // Picks or drops a card. Dropping one also drops any later card that relied on it.

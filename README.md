@@ -79,7 +79,7 @@ Crazy 8's is a strategic card game similar to Uno, played with a standard 52-car
 | Card | Effect | 2-Player Behavior |
 |------|--------|-------------------|
 | **Jack** | Skip next player | Keep turn (opponent skipped) |
-| **Queen** | Reverse direction | Pass turn (reverses back to opponent) |
+| **Queen** | Reverse direction | Keep turn (acts as a skip) |
 | **Ace** | Next player draws 4 cards | Pass turn + penalty |
 | **2** | Next player draws 2 cards | Pass turn + penalty |
 | **8** | Wild card - declare new suit | Pass turn after declaration |
@@ -99,27 +99,29 @@ This implementation features a sophisticated stacking system that simulates play
 
 **Turn-Keeping Cards:**
 - **Jack**: Skips opponent → keeps turn
-- **Even Queens**: `Q♦ → Q♥` (2 Queens cancel out) → keeps turn
+- **Queen**: Acts as a skip → keeps turn
 - **Pure Jack Stacks**: `J♦ → J♥` → keeps turn
 
 **Turn-Passing Cards:**
-- **Odd Queens**: `Q♦` (single Queen reverses) → passes turn
 - **Normal Cards**: `3, 4, 5, 6, 7, 9, 10, King` → pass turn
 - **Draw Cards**: `Ace, 2` → pass turn (after penalty)
 - **Wild Cards**: `8` → pass turn (after suit declaration)
 
-#### Sequential Stacking Examples
+#### With 3 or 4 Players
+
+A single Jack only skips the next player, so it doesn't keep your turn. It takes 2 Jacks with 3 players, or 3 Jacks with 4, to bring the turn back to you. Two Queens cancel out and bring it back at any table size. See [RULES.md](RULES.md).
+
+#### Sequential Stacking Examples (2-Player)
 
 **✅ Valid Complex Stacks:**
 ```
 J♦ → Q♦         // Jack keeps turn → Queen allowed
-Q♦ → Q♥ → 10♥   // 2 Queens keep turn → normal card allowed
+Q♦ → Q♥ → 10♥   // Queens keep turn → normal card allowed
 J♦ → 10♦ → 10♥  // Jack keeps turn → same rank allowed
 ```
 
 **❌ Invalid Complex Stacks:**
 ```
-Q♦ → J♦         // Queen passes turn → cannot stack Jack
 J♦ → 10♦ → 2♥   // Normal cards end turn → cannot stack different rank
 9♣ → 9♠ → J♠    // Normal cards pass turn → cannot stack Jack
 ```

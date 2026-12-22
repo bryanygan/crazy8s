@@ -2,16 +2,23 @@ const crypto = require('crypto');
 const Game = require('../models/game');
 const logger = require('../utils/logger');
 const { playTurn, forfeitTurn } = require('./autoPlayer');
-const { cleanName, cleanChat, cleanTimerSettings, cleanCards, RateLimiter } = require('./input');
+const { cleanName, cleanChat, cleanCode, cleanGuest, cleanTimerSettings, cleanCards, RateLimiter } = require('./input');
+const { isDecent, PHRASES, BOT_NAMES, Leavers } = require('./strangers');
 
 const MAX_PLAYERS = 4;
 const TRAIL_LENGTH = 6; // recent moves shown to players
+const PUBLIC_TIMER = { enableTimer: true, timerDuration: 30, timerWarningTime: 10 };
+const MISSES_ALLOWED = 2; // turns in a row somebody may miss before a bot plays for them
 
 const DEFAULTS = {
     tickMs: 1000,
     absentGraceMs: 20 * 1000, // how long a dropped player has before the server plays for them
     lobbyGraceMs: 60 * 1000, // how long a dropped player keeps their place before the game starts
     absentMoveMs: 2500, // pause before each move the server makes for them
+    botMoveMs: { slow: [2800, 4500], normal: [1500, 2800], fast: [500, 1300] }, // how long bots seem to think, at least and at most
+    // Extra time to watch the last play land. Matches the animation in the frontend's Flight.jsx.
+    showPlayMs: (cards) => (cards > 1 ? 1350 + cards * 280 : 600),
+    matchWaitMs: 10 * 1000, // how long "Play now" waits for people before adding bots
     emptyGameTtlMs: 10 * 60 * 1000, // how long a game with nobody connected is kept
     createCooldownMs: 2000,
     maxGames: 500,
@@ -30,18 +37,25 @@ const attachGameServer = (io, options = {}) => {
     const config = { ...DEFAULTS, ...options };
     const rooms = new Map(); // gameId -> { game, seats, timer, turnStartedAt, turnPlayerId, emptySince }
     const seatsByToken = new Map(); // token -> seat
+    const leavers = new Leavers();
 
     // --- Rooms and seats ---
 
-    const createRoom = (game) => {
+    // Strangers meet in public rooms, which start by themselves and have no host
+    const createRoom = (game, { isPublic = false } = {}) => {
+        while (rooms.has(game.id)) game.id = game.generateGameId();
         const room = {
             game,
+            isPublic,
+            startsAt: isPublic ? Date.now() + config.matchWaitMs : null,
             seats: new Map(),
-            timer: cleanTimerSettings(),
+            timer: isPublic ? PUBLIC_TIMER : cleanTimerSettings(),
             trail: [],
             moves: 0,
             turnStartedAt: Date.now(),
             turnPlayerId: null,
+            botDelay: 0,
+            botTimer: null,
             emptySince: null
         };
         rooms.set(game.id, room);
@@ -52,6 +66,7 @@ const attachGameServer = (io, options = {}) => {
 
     const removeRoom = (room) => {
         clearTimeout(room.game.nextRoundTimer);
+        clearTimeout(room.botTimer);
         room.game.onEvent = null;
         for (const seat of room.seats.values()) {
             seatsByToken.delete(seat.token);
@@ -71,7 +86,11 @@ const attachGameServer = (io, options = {}) => {
             token: crypto.randomBytes(32).toString('base64url'),
             socket: null,
             disconnectedAt: null,
-            left: false
+            left: false,
+            isBot: false,
+            botSpeed: 'normal',
+            misses: 0, // turns in a row the clock ran out on
+            guest: null
         };
         room.seats.set(playerId, seat);
         seatsByToken.set(seat.token, seat);
@@ -80,7 +99,33 @@ const attachGameServer = (io, options = {}) => {
 
     const player = (seat) => seat.room.game.getPlayerById(seat.playerId);
     const connectedSeats = (room) => [...room.seats.values()].filter(seat => seat.socket);
-    const isHost = (seat) => seat.room.game.gameCreator === seat.playerId;
+    const isHost = (seat) => !seat.room.isPublic && seat.room.game.gameCreator === seat.playerId;
+    const isIdle = (seat) => seat.room.isPublic && seat.misses >= MISSES_ALLOWED;
+    const isGone = (seat) => !seat.socket && !seat.isBot;
+
+    const uniqueName = (game, name) => {
+        const taken = new Set(game.players.map(p => p.name.toLowerCase()));
+        if (!taken.has(name.toLowerCase())) return name;
+        let number = 2;
+        while (taken.has(`${name} ${number}`.toLowerCase())) number++;
+        return `${name} ${number}`;
+    };
+
+    const addPlayer = (room, name) => {
+        const { game } = room;
+        const [joined] = game.initializePlayers([newPlayerId()], [uniqueName(game, name)]);
+        game.players.push(joined);
+        game.activePlayers.push(joined);
+        return createSeat(room, joined.id);
+    };
+
+    const addBot = (room) => {
+        const taken = room.game.players.map(p => p.name);
+        const names = BOT_NAMES.filter(name => !taken.includes(name));
+        const seat = addPlayer(room, names[crypto.randomInt(names.length)]);
+        seat.isBot = true;
+        player(seat).isBot = true;
+    };
 
     const seatSocket = (seat, socket) => {
         const { room } = seat;
@@ -89,6 +134,7 @@ const attachGameServer = (io, options = {}) => {
         room.emptySince = null;
         seat.socket = socket;
         seat.disconnectedAt = null;
+        seat.misses = 0;
         socket.data.seat = seat;
         player(seat).isConnected = true;
         socket.join(room.game.id);
@@ -121,6 +167,7 @@ const attachGameServer = (io, options = {}) => {
     };
 
     const handOverHost = (room) => {
+        if (room.isPublic) return;
         const next = connectedSeats(room)[0];
         if (!next) return;
         room.game.gameCreator = next.playerId;
@@ -136,7 +183,13 @@ const attachGameServer = (io, options = {}) => {
     };
 
     const broadcast = (room) => {
-        io.to(room.game.id).emit('gameUpdate', { ...room.game.getGameState(), trail: room.trail });
+        io.to(room.game.id).emit('gameUpdate', {
+            ...room.game.getGameState(),
+            trail: room.trail,
+            isPublic: room.isPublic,
+            startsIn: room.game.gameState === 'waiting' && room.startsAt ? Math.max(0, room.startsAt - Date.now()) : null,
+            idle: [...room.seats.values()].filter(isIdle).map(seat => seat.playerId)
+        });
         room.seats.forEach(sendHand);
     };
 
@@ -186,6 +239,8 @@ const attachGameServer = (io, options = {}) => {
             broadcast(room);
         } else if (name === 'tournamentFinished') {
             const winner = { id: game.tournamentWinner.id, name: game.tournamentWinner.name };
+            // Bots are always up for another
+            game.players.filter(p => p.isBot && p.isConnected).forEach(p => game.addPlayAgainVote(p.id));
             everyone.emit('tournamentFinished', {
                 winner,
                 winnerId: winner.id,
@@ -197,9 +252,29 @@ const attachGameServer = (io, options = {}) => {
 
     // --- Turn clock ---
 
+    // Everyone at the table can choose, and the slowest choice wins. Bots get
+    // one step quicker once every person is out of the round.
+    const botDelay = (room) => {
+        const speeds = ['slow', 'normal', 'fast'];
+        const people = connectedSeats(room);
+        const slowest = people.length ? Math.min(...people.map(seat => speeds.indexOf(seat.botSpeed))) : 1;
+        const inRound = room.game.playersInRound();
+        const watching = !people.some(seat => inRound.some(p => p.id === seat.playerId));
+        const [least, most] = config.botMoveMs[speeds[Math.min(2, slowest + (watching ? 1 : 0))]];
+        const lastMove = room.trail.at(-1);
+        return crypto.randomInt(least, most + 1) + (lastMove?.type === 'played' ? config.showPlayMs(lastMove.cards.length) : 0);
+    };
+
     const resetTurn = (room) => {
         room.turnStartedAt = Date.now();
         room.turnPlayerId = room.game.getCurrentPlayer()?.id ?? null;
+        room.botDelay = botDelay(room);
+        clearTimeout(room.botTimer);
+        if (room.seats.get(room.turnPlayerId)?.isBot) {
+            // The ticker alone would make bots move on whole seconds, like a metronome
+            room.botTimer = setTimeout(() => updateRoom(room), room.botDelay + 5);
+            room.botTimer.unref();
+        }
         sendClock(room);
     };
 
@@ -208,7 +283,11 @@ const attachGameServer = (io, options = {}) => {
         const seat = room.seats.get(room.turnPlayerId);
         const limits = [];
         if (room.timer.enableTimer) limits.push(room.turnStartedAt + room.timer.timerDuration * 1000);
-        if (!seat.socket) {
+        if (seat.isBot) {
+            limits.push(room.turnStartedAt + room.botDelay);
+        } else if (seat.socket && isIdle(seat)) {
+            limits.push(room.turnStartedAt + config.absentMoveMs);
+        } else if (!seat.socket) {
             const graceEnds = seat.left ? 0 : seat.disconnectedAt + config.absentGraceMs;
             limits.push(Math.max(graceEnds, room.turnStartedAt + config.absentMoveMs));
         }
@@ -219,7 +298,8 @@ const attachGameServer = (io, options = {}) => {
 
     const sendClock = (room) => {
         if (!isBeingPlayed(room)) return;
-        const deadline = turnDeadline(room);
+        // How long a bot will think is nobody's business
+        const deadline = room.seats.get(room.turnPlayerId).isBot ? null : turnDeadline(room);
         const timeLeft = deadline === null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
         const isWarning = timeLeft !== null && timeLeft <= room.timer.timerWarningTime;
         io.to(room.game.id).emit('timerUpdate', { timeLeft, isWarning, total: room.timer.timerDuration });
@@ -235,14 +315,35 @@ const attachGameServer = (io, options = {}) => {
     const stepInFor = (room) => {
         const { game } = room;
         const { id, name } = game.getCurrentPlayer();
-        const absent = !room.seats.get(id).socket;
-        const { played, drew } = absent ? playTurn(game, id) : forfeitTurn(game, id);
+        const seat = room.seats.get(id);
+        const playForThem = !seat.socket || isIdle(seat);
+        const { played, drew } = playForThem ? playTurn(game, id) : forfeitTurn(game, id);
+        if (!playForThem) seat.misses++;
 
         const everyone = io.to(game.id);
         if (drew) everyone.emit('playerDrewCards', { playerName: name, cardCount: drew });
         if (played) everyone.emit('cardPlayed', { playerName: name, playerId: id, message: played.message });
         else everyone.emit('playerPassedTurn', { playerName: name });
         afterMove(room, { played: true });
+    };
+
+    const begin = (room) => {
+        const { game } = room;
+        [...room.seats.values()].filter(isGone).forEach(dropSeat);
+        const result = game.startGame();
+        if (result.success) {
+            const bots = game.players.filter(p => p.isBot).length;
+            logger.info(`Game ${game.id} started with ${game.players.length} players, ${bots} of them bots`);
+            resetTurn(room);
+        }
+        broadcast(room);
+        return result;
+    };
+
+    const beginPublic = (room) => {
+        [...room.seats.values()].filter(isGone).forEach(dropSeat);
+        while (room.game.players.length < MAX_PLAYERS) addBot(room);
+        begin(room);
     };
 
     const tickRoom = (room, now) => {
@@ -252,9 +353,10 @@ const attachGameServer = (io, options = {}) => {
             if (now - room.emptySince >= config.emptyGameTtlMs) removeRoom(room);
             return; // paused until somebody comes back
         }
+        if (room.isPublic && game.gameState === 'waiting' && now >= room.startsAt) return beginPublic(room);
 
         const goneFor = (ms) => [...room.seats.values()]
-            .filter(seat => !seat.socket && (seat.left || now - seat.disconnectedAt >= ms));
+            .filter(seat => isGone(seat) && (seat.left || now - seat.disconnectedAt >= ms));
         let changed = false;
         if (goneFor(config.absentGraceMs).some(isHost)) {
             handOverHost(room);
@@ -273,30 +375,23 @@ const attachGameServer = (io, options = {}) => {
         else sendClock(room);
     };
 
-    const ticker = setInterval(() => {
-        const now = Date.now();
-        for (const room of [...rooms.values()]) {
-            try {
-                tickRoom(room, now);
-            } catch (error) {
-                logger.error(`Game ${room.game.id} failed to update:`, error);
-            }
+    const updateRoom = (room) => {
+        try {
+            tickRoom(room, Date.now());
+        } catch (error) {
+            logger.error(`Game ${room.game.id} failed to update:`, error);
         }
-    }, config.tickMs);
+    };
+
+    const ticker = setInterval(() => [...rooms.values()].forEach(updateRoom), config.tickMs);
 
     // --- Player actions ---
-
-    const uniqueName = (game, name) => {
-        const taken = new Set(game.players.map(p => p.name.toLowerCase()));
-        if (!taken.has(name.toLowerCase())) return name;
-        let number = 2;
-        while (taken.has(`${name} ${number}`.toLowerCase())) number++;
-        return `${name} ${number}`;
-    };
 
     io.on('connection', (socket) => {
         const events = new RateLimiter(config.eventBurst, config.eventsPerSecond);
         const chats = new RateLimiter(5, 0.5);
+        const wrongCodes = new RateLimiter(10, 0.1); // too slow to guess your way into a private room
+        const reports = new RateLimiter(5, 0.02);
         let ignored = 0;
         let lastCreated = 0;
         const fail = (message) => socket.emit('error', message);
@@ -327,41 +422,78 @@ const attachGameServer = (io, options = {}) => {
             return handler(seat, seat.room, data, raw);
         });
 
+        // Checks what every way into a game has in common
+        const nameFor = (data) => {
+            const name = cleanName(data.playerName);
+            if (!name) return fail('Player name is required') && null;
+            if (!isDecent(name)) return fail('Please pick a different name') && null;
+            if (socket.data.seat) return fail('Leave your current game first') && null;
+            return name;
+        };
+
+        const mayCreate = () => {
+            if (Date.now() - lastCreated < config.createCooldownMs) return fail('Please wait a moment before creating another game') && false;
+            if (rooms.size >= config.maxGames) return fail('The server is full right now. Please try again soon.') && false;
+            lastCreated = Date.now();
+            return true;
+        };
+
+        const openRoom = (name, options) => {
+            const playerId = newPlayerId();
+            const room = createRoom(new Game([playerId], [name], playerId), options);
+            logger.info(`${room.isPublic ? 'Public game' : 'Game'} ${room.game.id} created`);
+            return createSeat(room, playerId);
+        };
+
+        const say = (seat, text) => {
+            if (!text) return;
+            if (!chats.allow()) return fail('You are sending messages too quickly');
+            io.to(seat.room.game.id).emit('said', { playerId: seat.playerId, name: player(seat).name, text });
+        };
+
         const onHost = (event, handler) => onSeated(event, (seat, room, data) => {
             if (!isHost(seat)) return fail('Only the host can do that');
             return handler(seat, room, data);
         });
 
         on('createGame', (data) => {
-            const name = cleanName(data.playerName);
-            if (!name) return fail('Player name is required');
-            if (socket.data.seat) return fail('Leave your current game first');
-            if (Date.now() - lastCreated < config.createCooldownMs) return fail('Please wait a moment before creating another game');
-            if (rooms.size >= config.maxGames) return fail('The server is full right now. Please try again soon.');
-            lastCreated = Date.now();
+            const name = nameFor(data);
+            if (!name || !mayCreate()) return;
+            const seat = openRoom(name);
+            seatSocket(seat, socket);
+            broadcast(seat.room);
+        });
 
-            const playerId = newPlayerId();
-            const room = createRoom(new Game([playerId], [name], playerId));
-            seatSocket(createSeat(room, playerId), socket);
-            logger.info(`Game ${room.game.id} created`);
-            broadcast(room);
+        on('quickPlay', (data) => {
+            const name = nameFor(data);
+            if (!name) return;
+            const guest = cleanGuest(data.guest);
+            const wait = guest ? leavers.secondsToWait(guest) : 0;
+            if (wait) return fail(`You left your last few games early. You can play again in ${wait > 60 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.`);
+
+            const open = [...rooms.values()].find(room => room.isPublic && room.game.gameState === 'waiting'
+                && !room.emptySince && room.game.players.length < MAX_PLAYERS);
+            if (!open && !mayCreate()) return;
+            const seat = open ? addPlayer(open, name) : openRoom(name, { isPublic: true });
+            const { room } = seat;
+            seat.guest = guest;
+            seatSocket(seat, socket);
+            if (connectedSeats(room).length === MAX_PLAYERS) beginPublic(room);
+            else broadcast(room);
         });
 
         on('joinGame', (data) => {
-            const name = cleanName(data.playerName);
-            if (!name || typeof data.gameId !== 'string') return fail('Game ID and player name are required');
-            if (socket.data.seat) return fail('Leave your current game first');
-            const room = rooms.get(data.gameId.trim());
-            if (!room) return fail('Game not found');
+            const name = nameFor(data);
+            if (!name) return;
+            const code = cleanCode(data.gameId);
+            if (!code) return fail('Enter a game code');
+            const room = rooms.get(code);
+            if (!room || room.isPublic) return fail(wrongCodes.allow() ? 'No game has that code' : 'Too many wrong codes. Please wait a little.');
             const { game } = room;
             if (game.gameState !== 'waiting') return fail('Game has already started');
             if (game.players.length >= MAX_PLAYERS) return fail(`Game is full (maximum ${MAX_PLAYERS} players)`);
 
-            const playerId = newPlayerId();
-            const [joined] = game.initializePlayers([playerId], [uniqueName(game, name)]);
-            game.players.push(joined);
-            game.activePlayers.push(joined);
-            seatSocket(createSeat(room, playerId), socket);
+            seatSocket(addPlayer(room, name), socket);
             broadcast(room);
         });
 
@@ -387,16 +519,24 @@ const attachGameServer = (io, options = {}) => {
         onSeated('leaveGame', (seat, room) => {
             const { name } = player(seat);
             const wasHost = isHost(seat);
-            socket.to(room.game.id).emit('success', `${name} left the game`);
+            const stillIn = room.game.gameState === 'playing' && !player(seat).isEliminated;
+            const othersAffected = connectedSeats(room).length > 1;
+            if (room.isPublic && stillIn && othersAffected && seat.guest) leavers.add(seat.guest);
+            socket.to(room.game.id).emit('success', stillIn ? `${name} left, so a bot is playing for them` : `${name} left the game`);
             seatsByToken.delete(seat.token);
             seat.left = true;
             if (room.game.gameState === 'waiting') dropSeat(seat);
-            else vacate(seat);
+            else {
+                vacate(seat);
+                seat.isBot = true;
+                player(seat).isBot = true;
+                if (room.turnPlayerId === seat.playerId) resetTurn(room);
+            }
             socket.emit('leftGame');
 
             if (connectedSeats(room).length === 0) {
                 // Keep it only if somebody who dropped out could still return
-                if ([...room.seats.values()].every(s => s.left)) removeRoom(room);
+                if ([...room.seats.values()].every(s => s.left || s.isBot)) removeRoom(room);
                 else room.emptySince = room.emptySince ?? Date.now();
                 return;
             }
@@ -408,15 +548,38 @@ const attachGameServer = (io, options = {}) => {
         onHost('startGame', (seat, room, data) => {
             const { game } = room;
             if (game.gameState !== 'waiting') return fail('Game has already started');
-            [...room.seats.values()].filter(s => !s.socket).forEach(dropSeat);
-            const result = game.startGame();
-            if (!result.success) {
-                broadcast(room);
-                return fail(result.error);
-            }
             if (data.timerSettings) room.timer = cleanTimerSettings(data.timerSettings);
-            logger.info(`Game ${game.id} started with ${game.players.length} players`);
-            resetTurn(room);
+            const result = begin(room);
+            if (!result.success) fail(result.error);
+        });
+
+        onHost('addBot', (seat, room) => {
+            if (room.game.gameState !== 'waiting') return fail('Game has already started');
+            if (room.game.players.length >= MAX_PLAYERS) return fail(`Game is full (maximum ${MAX_PLAYERS} players)`);
+            addBot(room);
+            broadcast(room);
+        });
+
+        // Takes out a bot, or a person the host does not want
+        onHost('removePlayer', (seat, room, data) => {
+            const target = room.seats.get(data.playerId);
+            if (room.game.gameState !== 'waiting' || !target || target === seat) return fail('That player cannot be removed');
+            const { socket: theirs } = target;
+            dropSeat(target);
+            if (theirs) theirs.emit('removed');
+            broadcast(room);
+        });
+
+        onSeated('botSpeed', (seat, room, data) => {
+            if (Object.hasOwn(config.botMoveMs, data.speed)) seat.botSpeed = data.speed;
+        });
+
+        // Somebody the bot was covering for is at the table again
+        onSeated('imBack', (seat, room) => {
+            const wasIdle = isIdle(seat);
+            seat.misses = 0;
+            if (!wasIdle) return;
+            if (room.turnPlayerId === seat.playerId) resetTurn(room);
             broadcast(room);
         });
 
@@ -432,6 +595,7 @@ const attachGameServer = (io, options = {}) => {
             const { name } = player(seat);
             const result = room.game.playCard(seat.playerId, cards, data.declaredSuit);
             if (!result.success) return fail(result.error);
+            seat.misses = 0;
             socket.to(room.game.id).emit('cardPlayed', { playerName: name, playerId: seat.playerId, message: result.message });
             afterMove(room, { played: true });
         });
@@ -439,6 +603,7 @@ const attachGameServer = (io, options = {}) => {
         onSeated('drawCard', (seat, room) => {
             const result = room.game.drawCards(seat.playerId);
             if (!result.success) return fail(result.error);
+            seat.misses = 0;
             socket.emit('drawComplete', {
                 success: true,
                 drawnCards: result.drawnCards,
@@ -472,6 +637,7 @@ const attachGameServer = (io, options = {}) => {
         });
 
         onSeated('votePlayAgain', (seat, room) => {
+            if (room.isPublic) return fail('Use Play now to find another game');
             if (room.game.gameState !== 'finished') return fail('The game is not over yet');
             const result = room.game.addPlayAgainVote(seat.playerId);
             if (!result.success) return fail(result.error);
@@ -503,10 +669,20 @@ const attachGameServer = (io, options = {}) => {
         });
 
         onSeated('chat message', (seat, room, data, raw) => {
-            const message = cleanChat(raw);
-            if (!message) return;
-            if (!chats.allow()) return fail('You are sending messages too quickly');
-            io.to(room.game.id).emit('chat message', `${player(seat).name}: ${message}`);
+            if (room.isPublic) return fail('Only set phrases can be sent in this game');
+            say(seat, cleanChat(raw));
+        });
+
+        onSeated('phrase', (seat, room, data, raw) => {
+            say(seat, Number.isInteger(raw) ? PHRASES[raw] : null);
+        });
+
+        // There is nobody to act on these yet, so they go in the log for review
+        onSeated('report', (seat, room, data) => {
+            const target = room.seats.get(data.playerId);
+            if (!target || target === seat || target.isBot || !reports.allow()) return;
+            logger.warn(`Name reported in ${room.game.id}: ${JSON.stringify(player(target).name)}`);
+            socket.emit('success', 'Thanks. The name has been reported.');
         });
 
         socket.on('disconnect', () => {

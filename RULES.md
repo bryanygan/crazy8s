@@ -64,6 +64,20 @@ You can play multiple cards of the same rank in a single turn if:
 
 **Example**: If a 7 of Spades is on the discard pile, you can play a 7 of Hearts (bottom) + 7 of Clubs + 7 of Diamonds in one turn.
 
+### Stacking a Different Rank
+You can only add a card of a different rank if the turn would come back to you after the cards you have stacked so far. The new card must match the suit of the last one, or be an 8.
+
+| Players left in the round | What brings the turn back |
+|------|--------|
+| 2 | Ending on a Jack or a Queen |
+| 3 | 2 Jacks (they skip both other players), or 2 Queens |
+| 4 | 3 Jacks (they skip all three other players), or 2 Queens |
+
+- With 3 or 4 players, Queens cancel out in pairs: the direction is restored and it is your turn again, whether or not you add more cards. An odd number of Queens reverses the direction and passes the turn.
+- One Jack too many skips you as well, so the turn moves on again.
+
+**Example**: With 4 players, Jack of Diamonds + 7 of Diamonds is not allowed, because the Jack only skips the next player. Three Jacks ending on the Jack of Diamonds, then the 7 of Diamonds, is allowed.
+
 ### Special Card Stacking
 - **Aces and 2s**: Can only be stacked with other Aces/2s of the **same suit**
 - **Draw effects stack**: Each additional Ace adds +4, each additional 2 adds +2

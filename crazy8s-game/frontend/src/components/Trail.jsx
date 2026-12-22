@@ -1,5 +1,6 @@
 import { CardFace } from './Card';
-import { describeMove } from '../game/describe';
+import { describeMove, summariseMove } from '../game/describe';
+import { parseCard } from '../game/cards';
 
 const SHOWN = 4;
 
@@ -12,6 +13,12 @@ const Trail = ({ game, me }) => {
   return (
     <div className="trail">
       <ol aria-label="Recent moves">
+        {!latest && (
+          <li data-latest>
+            <span className="trail-move"><CardFace card={parseCard(game.topCard)} /></span>
+            <span className="trail-name">Start</span>
+          </li>
+        )}
         {moves.map(move => (
           <li key={move.id} data-latest={move === latest || undefined}>
             <span className="trail-move" aria-hidden="true">
@@ -25,7 +32,8 @@ const Trail = ({ game, me }) => {
           </li>
         ))}
       </ol>
-      <p aria-live="polite">{latest ? describeMove(latest, game, me) : `Round ${game.roundNumber} has started`}</p>
+      <p>{latest ? summariseMove(latest, game, me) : `Round ${game.roundNumber} has started`}</p>
+      <span className="sr-only" aria-live="polite">{latest && describeMove(latest, game, me)}</span>
     </div>
   );
 };

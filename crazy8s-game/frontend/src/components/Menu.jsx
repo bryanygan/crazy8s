@@ -9,7 +9,8 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
   if (leaving) {
     return (
       <Dialog title="Leave this game?" onClose={() => setLeaving(false)}>
-        <p>You can't come back to it. Your cards will be played for you.</p>
+        <p>You can't come back to it. A bot will play your cards.</p>
+        {game.isPublic && <p>If you often leave early, you'll have to wait before your next game.</p>}
         <button type="button" className="button" onClick={onLeave}>Leave game</button>
         <button type="button" className="button button-quiet" onClick={() => setLeaving(false)}>Keep playing</button>
       </Dialog>
@@ -37,7 +38,18 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
           onChange={(turnSeconds) => onSettings({ turnSeconds })}
         />
       )}
-      <p className="menu-id">Game ID <strong>{game.gameId}</strong></p>
+      {game.players.some(p => p.isBot) && (
+        <Choice
+          label="Bot speed"
+          value={settings.botSpeed}
+          options={[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]}
+          onChange={(botSpeed) => onSettings({ botSpeed })}
+        />
+      )}
+      {game.players.some(p => p.isBot) && game.players.filter(p => !p.isBot).length > 1 && (
+        <p className="menu-note">Bots go at the slowest speed anyone here picks.</p>
+      )}
+      {!game.isPublic && <p className="menu-id">Room code <strong>{game.gameId}</strong></p>}
       <button type="button" className="button" onClick={onClose}>Back to the game</button>
       <button type="button" className="button button-quiet" onClick={() => setLeaving(true)}>Leave game</button>
     </Dialog>

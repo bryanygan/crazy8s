@@ -39,8 +39,9 @@ class Game {
     }
 
     generateGameId() {
-        const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-        return 'game_' + Array.from({ length: 9 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+        // Short enough to read out. No vowels, so no words, and nothing that looks like something else
+        const alphabet = 'BCDFGHJKMNPQRTVWXYZ2346789';
+        return Array.from({ length: 5 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
     }
 
     initializePlayers(playerIds, playerNames) {
@@ -155,6 +156,7 @@ class Game {
                 isSafe: player.isSafe,
                 isEliminated: player.isEliminated,
                 isConnected: player.isConnected,
+                isBot: Boolean(player.isBot),
                 isCurrentPlayer: player.id === (currentPlayer ? currentPlayer.id : null)
             })),
             drawPileSize: this.drawPile.length,
@@ -586,38 +588,26 @@ class Game {
         return this.activePlayers.filter(p => !p.isSafe && !p.isEliminated);
     }
 
-    // Would a player still have the turn after playing this sequence? Decides
-    // whether they may continue the stack with a different rank.
+    // Would the turn come back to the player after this sequence? Only then may
+    // they go on with a different rank.
     simulateTurnControl(cardStack) {
-        if (cardStack.length === 0) return true;
-
-        const lastRank = cardStack[cardStack.length - 1].rank;
-        if (lastRank !== 'Jack' && lastRank !== 'Queen') return false;
-
-        // With two players a Jack or Queen always comes back to you
-        if (this.playersInRound().length === 2) return true;
-
-        // Otherwise an odd number of Queens hands the turn over
-        return cardStack.filter(card => card.rank === 'Queen').length % 2 === 0;
+        return cardStack.length === 0 || this.turnStepsFor(cardStack) === 0;
     }
 
-    // How many players the turn moves on by after these cards (0 = play again)
+    // How many players the turn moves on by after these cards (0 = play again).
+    // Keep in step with turnSteps in the frontend's rules.js.
     turnStepsFor(cards) {
         const lastRank = cards[cards.length - 1].rank;
-        const skips = cards.filter(card => card.rank === 'Jack').length;
         const playerCount = this.playersInRound().length;
 
-        if (playerCount === 2) {
-            return lastRank === 'Jack' || lastRank === 'Queen' ? 0 : 1;
-        }
+        if (playerCount === 2) return lastRank === 'Jack' || lastRank === 'Queen' ? 0 : 1;
 
-        const endsWithNormalCard = !['Jack', 'Queen', 'Ace', '2', '8'].includes(lastRank);
-        if (endsWithNormalCard) return 1;
-
-        const steps = (skips + 1) % playerCount;
-        // Nobody can hand a draw penalty to themselves
-        if (steps === 0 && (lastRank === 'Ace' || lastRank === '2')) return 1;
-        return steps;
+        // Only the run at the end counts: anything before it was used up
+        // getting the turn back.
+        const run = cards.length - 1 - cards.findLastIndex(card => card.rank !== lastRank);
+        if (lastRank === 'Queen') return run % 2; // pairs cancel out
+        if (lastRank === 'Jack') return (run + 1) % playerCount; // each skips one more player
+        return 1;
     }
 
     // Apply direction, draw penalty, declared suit and turn movement for a play.
@@ -640,8 +630,10 @@ class Game {
         }
 
         const inRound = this.playersInRound();
+        // Two Queens bring the turn back without skipping anybody
+        const cancelledOut = inRound.length > 2 && cards.at(-1).rank === 'Queen';
         return {
-            skipped: steps === 0 ? inRound.filter(p => p !== player) : passed.slice(0, -1),
+            skipped: steps === 0 && !cancelledOut ? inRound.filter(p => p !== player) : passed.slice(0, -1),
             reversed: count('Queen') % 2 === 1 && inRound.length > 2
         };
     }

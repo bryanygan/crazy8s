@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { SERVER_URL } from '../config';
 import { saveSeat, getSavedSeat, forgetSeat, forgetTabSeat } from '../utils/seat';
+import { guestId, saveName, savedName } from '../utils/guest';
+import { clearInvite, inviteCode } from '../utils/invite';
 import { fireConfetti } from '../utils/animationUtils';
 
 const TOAST_MS = 4000;
@@ -19,9 +21,13 @@ export const useGame = () => {
   const [clock, setClock] = useState(null);
   const [nextRoundAt, setNextRoundAt] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [muted, setMuted] = useState([]);
   const [toasts, setToasts] = useState([]);
   const socketRef = useRef(null);
   const nextToast = useRef(0);
+  const myIdRef = useRef(null);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
 
   const toast = useCallback((text) => {
     const id = nextToast.current++;
@@ -30,14 +36,16 @@ export const useGame = () => {
   }, []);
 
   const clearGame = useCallback(() => {
+    myIdRef.current = null;
     setGame(null);
     setHand([]);
     setClock(null);
     setMessages([]);
+    setMuted([]);
   }, []);
 
   useEffect(() => {
-    let myId = null;
+    let triedToRejoin = false;
     const socket = io(SERVER_URL, {
       transports: ['websocket', 'polling'],
       reconnectionDelay: 500,
@@ -50,6 +58,7 @@ export const useGame = () => {
       setConnected(true);
       const seat = getSavedSeat();
       setRejoining(seat !== null);
+      triedToRejoin = seat !== null;
       if (seat) socket.emit('rejoin', seat);
     });
     socket.on('disconnect', (reason) => {
@@ -58,13 +67,18 @@ export const useGame = () => {
       if (reason === 'io server disconnect') setTimeout(() => socketRef.current === socket && socket.connect(), 2000);
     });
 
-    socket.on('seatAssigned', ({ playerId, token }) => {
+    socket.on('seatAssigned', ({ gameId, playerId, token }) => {
+      const invite = inviteCode();
+      if (triedToRejoin && invite && invite !== gameId) toast(`Leave this game to join ${invite}`);
+      else if (invite) clearInvite();
+      triedToRejoin = false;
       saveSeat(token);
-      myId = playerId;
+      myIdRef.current = playerId;
       setMe(playerId);
       setRejoining(false);
     });
     socket.on('rejoinFailed', ({ reason }) => {
+      triedToRejoin = false;
       const wasInThisTab = getSavedSeat()?.onlyIfVacant === false;
       if (reason === 'gone') forgetSeat();
       setRejoining(false);
@@ -77,17 +91,30 @@ export const useGame = () => {
       toast('Your game was opened in another tab');
     });
 
-    socket.on('gameUpdate', setGame);
+    socket.on('removed', () => {
+      forgetSeat();
+      clearGame();
+      toast('The host removed you from the game');
+    });
+
+    // An update can still arrive just after leaving
+    socket.on('gameUpdate', (update) => {
+      if (!myIdRef.current) return;
+      setGame({ ...update, startsAt: update.startsIn == null ? null : Date.now() + update.startsIn });
+    });
     socket.on('handUpdate', setHand);
     socket.on('timerUpdate', setClock);
     socket.on('playAgainVoteUpdate', (votes) => setGame(g => g && { ...g, playAgainVoting: votes }));
     socket.on('roundEnded', ({ nextRoundStartsIn }) => setNextRoundAt(Date.now() + nextRoundStartsIn * 1000));
     socket.on('roundStarted', () => setNextRoundAt(null));
     socket.on('playerSafe', ({ playerId, playerName }) => {
-      if (playerId === myId) fireConfetti();
+      if (playerId === myIdRef.current) fireConfetti();
       else toast(`${playerName} is out of cards and safe`);
     });
-    socket.on('chat message', (message) => setMessages(all => [...all.slice(-49), message]));
+    socket.on('said', ({ playerId, name, text }) => {
+      if (mutedRef.current.includes(playerId)) return;
+      setMessages(all => [...all.slice(-49), { playerId, name, text }]);
+    });
     socket.on('newDeckAdded', () => toast('The pile ran out, so another deck was shuffled in'));
     socket.on('playerDisconnected', ({ playerName }) => playerName && toast(`${playerName} lost connection`));
     socket.on('playerReconnected', ({ playerName }) => toast(`${playerName} is back`));
@@ -109,5 +136,15 @@ export const useGame = () => {
     clearGame();
   }, [send, clearGame]);
 
-  return { connected, rejoining, me, game, hand, clock, nextRoundAt, messages, toasts, toast, send, leave };
+  const playNow = useCallback((name = savedName()) => {
+    if (myIdRef.current) leave();
+    saveName(name);
+    send('quickPlay', { playerName: name, guest: guestId() });
+  }, [send, leave]);
+
+  const toggleMute = useCallback((id) => {
+    setMuted(all => (all.includes(id) ? all.filter(m => m !== id) : [...all, id]));
+  }, []);
+
+  return { connected, rejoining, me, game, hand, clock, nextRoundAt, messages, toasts, toast, send, leave, playNow, muted, toggleMute };
 };
