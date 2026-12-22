@@ -9,9 +9,16 @@ const logger = require('./utils/logger');
 const isProduction = process.env.NODE_ENV === 'production';
 const accountsEnabled = process.env.ACCOUNTS_ENABLED === 'true';
 
+// "https://*.example.com" allows every subdomain. Staging uses it for previews.
+const toOrigin = (text) => {
+    if (!text.includes('*')) return text;
+    const pattern = text.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('[a-z0-9-]+');
+    return new RegExp(`^${pattern}$`);
+};
+
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
     .split(',')
-    .map(origin => origin.trim());
+    .map(origin => toOrigin(origin.trim()));
 
 // How many proxies sit in front of us. Never trust them all, or anyone could
 // fake their IP address and dodge the rate limits.
@@ -50,4 +57,4 @@ app.use((err, req, res, next) => {
     res.status(status).json({ error: isProduction && status >= 500 ? 'Internal Server Error' : err.message });
 });
 
-module.exports = { app, allowedOrigins, accountsEnabled };
+module.exports = { app, toOrigin, allowedOrigins, accountsEnabled };

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { CardFace } from './Card';
 import Chat from './Chat';
+import Dialog from './Dialog';
 import Hand from './Hand';
 import Menu from './Menu';
+import Phrases from './Phrases';
 import Results from './Results';
 import RoundEnd from './RoundEnd';
 import Seat from './Seat';
@@ -19,7 +21,7 @@ const othersInOrder = (players, me) => {
 };
 
 const Table = ({ state, isHost, settings, onSettings }) => {
-  const { game, me, hand, clock, messages, nextRoundAt, send, leave } = state;
+  const { game, me, hand, clock, messages, nextRoundAt, send, leave, playNow, muted, toggleMute } = state;
   const [selected, setSelected] = useState([]);
   const [problem, setProblem] = useState('');
   const [open, setOpen] = useState(null); // 'suit', 'menu' or 'chat'
@@ -31,6 +33,7 @@ const Table = ({ state, isHost, settings, onSettings }) => {
   const between = game.gameState === 'playing' && !game.tournament.roundInProgress;
   const lastMove = game.trail?.at(-1)?.id;
   const top = parseCard(game.topCard);
+  const isIdle = game.idle?.includes(me);
   const canPlaySomething = hand.some(card => isPlayable(card, [], game));
 
   // Picks only make sense for the table they were made on
@@ -39,6 +42,15 @@ const Table = ({ state, isHost, settings, onSettings }) => {
     setProblem('');
     setOpen(o => (o === 'suit' ? null : o));
   }, [lastMove, game.currentPlayerId, game.roundNumber]);
+
+  // Set phrases pop up briefly, since there is no conversation to open
+  const [spoken, setSpoken] = useState(null);
+  const lastSaid = game.isPublic ? messages.at(-1) : null;
+  useEffect(() => {
+    setSpoken(lastSaid);
+    const timer = setTimeout(() => setSpoken(null), 3000);
+    return () => clearTimeout(timer);
+  }, [lastSaid]);
 
   useEffect(() => {
     if (open === 'chat') setRead(messages.length);
@@ -70,16 +82,17 @@ const Table = ({ state, isHost, settings, onSettings }) => {
     return mustDecide ? `${fits}, or pass` : fits;
   };
 
+  const nextGame = () => playNow();
   const drawLabel = mustDecide ? 'Pass' : `Draw${game.drawStack ? ` ${game.drawStack}` : ''}`;
   const drawOrPass = () => send(mustDecide ? 'passTurnAfterDraw' : 'drawCard');
-  const unread = messages.length > read && open !== 'chat';
+  const unread = !game.isPublic && messages.length > read && open !== 'chat';
 
   return (
     <main className="table" data-my-turn={myTurn || undefined}>
       <header className="table-bar">
         <span>Round {game.roundNumber}</span>
         <span>
-          <button type="button" onClick={() => setOpen('chat')}>Chat{unread && <i className="unread" />}{unread && <span className="sr-only">, new messages</span>}</button>
+          <button type="button" onClick={() => setOpen('chat')}>{game.isPublic ? 'Say' : 'Chat'}{unread && <i className="unread" />}{unread && <span className="sr-only">, new messages</span>}</button>
           <button type="button" onClick={() => setOpen('menu')}>Menu</button>
         </span>
       </header>
@@ -112,6 +125,11 @@ const Table = ({ state, isHost, settings, onSettings }) => {
         onPick={pick}
       />
 
+      {game.isPublic && myself?.isEliminated ? (
+        <div className="actions actions-one">
+          <button type="button" className="button" onClick={nextGame}>Play a new game</button>
+        </div>
+      ) : (
       <div className="actions">
         <button
           type="button"
@@ -123,16 +141,28 @@ const Table = ({ state, isHost, settings, onSettings }) => {
         </button>
         <button type="button" className="button button-line" disabled={!myTurn} onClick={drawOrPass}>{drawLabel}</button>
       </div>
+      )}
 
-      {between && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} />}
-      {game.gameState === 'finished' && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} />}
+      {spoken && <p className="spoken" key={messages.length} role="status">{spoken.playerId === me ? 'You' : spoken.name}: {spoken.text}</p>}
+
+      {between && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} />}
+      {game.gameState === 'finished' && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} />}
+      {isIdle && !between && game.gameState === 'playing' && (
+        <Dialog title="Still there?">
+          <p>You missed a couple of turns, so a bot is playing for you.</p>
+          <button type="button" className="button" onClick={() => send('imBack')}>I'm back</button>
+        </Dialog>
+      )}
       {open === 'suit' && (
         <SuitPicker left={hand.filter(card => !selected.some(s => s.id === card.id))} onPick={play} onClose={() => setOpen(null)} />
       )}
       {open === 'menu' && (
         <Menu game={game} isHost={isHost} settings={settings} onSettings={onSettings} onLeave={leave} onClose={() => setOpen(null)} />
       )}
-      {open === 'chat' && <Chat messages={messages} onSend={(text) => send('chat message', text)} onClose={() => setOpen(null)} />}
+      {open === 'chat' && game.isPublic && (
+        <Phrases game={game} me={me} muted={muted} onMute={toggleMute} send={send} onClose={() => setOpen(null)} />
+      )}
+      {open === 'chat' && !game.isPublic && <Chat messages={messages} onSend={(text) => send('chat message', text)} onClose={() => setOpen(null)} />}
     </main>
   );
 };

@@ -3,6 +3,7 @@ import { useGame } from '../hooks/useGame';
 import { timerSettings, useSettings } from '../hooks/useSettings';
 import { suitInPlay } from '../game/rules';
 import Home from './Home';
+import Matching from './Matching';
 import Table from './Table';
 import Toasts from './Toasts';
 import WaitingRoom from './WaitingRoom';
@@ -19,9 +20,9 @@ const useRoomColour = (suit) => {
 const App = () => {
   const state = useGame();
   const [settings, changeSettings] = useSettings();
-  const { connected, rejoining, me, game, send, leave, toasts } = state;
+  const { connected, rejoining, me, game, send, leave, playNow, toasts } = state;
   const inRoom = game?.gameState === 'waiting';
-  const isHost = game?.gameCreator === me;
+  const isHost = !game?.isPublic && game?.gameCreator === me;
 
   useRoomColour(game && !inRoom ? suitInPlay(game) : 'Hearts');
 
@@ -39,7 +40,9 @@ const App = () => {
       </main>
     );
   } else if (!game) {
-    screen = <Home send={send} />;
+    screen = <Home send={send} playNow={playNow} />;
+  } else if (inRoom && game.isPublic) {
+    screen = <Matching game={game} me={me} onLeave={leave} />;
   } else if (inRoom) {
     screen = <WaitingRoom game={game} me={me} isHost={isHost} settings={settings} onSettings={onSettings} send={send} onLeave={leave} />;
   } else {

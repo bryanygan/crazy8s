@@ -6,6 +6,11 @@ const status = (player) => {
   return `${player.handSize} card${player.handSize === 1 ? '' : 's'}`;
 };
 
+const label = (player) => {
+  if (player.isBot) return `Bot, ${status(player).toLowerCase()}`;
+  return status(player) + (player.isConnected ? '' : ', away');
+};
+
 const Seat = ({ player, isTurn }) => (
   <li className="seat" data-turn={isTurn || undefined} data-idle={player.isSafe || player.isEliminated || undefined}>
     <span className="seat-backs" aria-hidden="true">
@@ -13,8 +18,7 @@ const Seat = ({ player, isTurn }) => (
     </span>
     <span className="seat-name">{player.name}</span>
     <span className="seat-status">
-      {status(player)}
-      {!player.isConnected && ', away'}
+      {label(player)}
       {isTurn && <span className="sr-only">, playing now</span>}
     </span>
   </li>

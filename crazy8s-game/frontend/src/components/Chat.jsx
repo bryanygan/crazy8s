@@ -19,7 +19,7 @@ const Chat = ({ messages, onSend, onClose }) => {
   return (
     <Dialog title="Chat" onClose={onClose}>
       <div className="chat-messages" ref={listRef} role="log">
-        {messages.length ? messages.map((message, i) => <p key={i}>{message}</p>) : <p>Say hello to the table.</p>}
+        {messages.length ? messages.map(({ name, text }, i) => <p key={i}><strong>{name}:</strong> {text}</p>) : <p>Say hello to the table.</p>}
       </div>
       <form className="chat-form" onSubmit={submit}>
         <input value={text} onChange={(e) => setText(e.target.value)} maxLength={200} aria-label="Your message" placeholder="Your message" />

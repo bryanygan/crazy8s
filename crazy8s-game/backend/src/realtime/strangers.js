@@ -11,7 +11,7 @@ const joinSingleLetters = (name) => name.replace(/(?<=(^|[^\p{L}\p{N}])[\p{L}\p{
 const isDecent = (name) => !matcher.hasMatch(name) && !matcher.hasMatch(joinSingleLetters(name));
 
 // Players send a position in this list. Keep the order the same as PHRASES in
-// the frontend's Chat.jsx.
+// the frontend's Phrases.jsx.
 const PHRASES = ['Hello!', 'Good luck!', 'Nice one!', 'Oh no!', 'Sorry!', 'Thanks!', 'So close!', 'Good game!'];
 
 const BOT_NAMES = ['Biscuit', 'Domino', 'Mochi', 'Olive', 'Pepper', 'Pickle', 'Waffles', 'Ziggy'];

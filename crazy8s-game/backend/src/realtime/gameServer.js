@@ -15,7 +15,7 @@ const DEFAULTS = {
     absentGraceMs: 20 * 1000, // how long a dropped player has before the server plays for them
     lobbyGraceMs: 60 * 1000, // how long a dropped player keeps their place before the game starts
     absentMoveMs: 2500, // pause before each move the server makes for them
-    botMoveMs: [900, 2400], // how long a bot seems to think, at least and at most
+    botMoveMs: [600, 1500], // how long a bot seems to think, at least and at most
     matchWaitMs: 10 * 1000, // how long "Play now" waits for people before adding bots
     emptyGameTtlMs: 10 * 60 * 1000, // how long a game with nobody connected is kept
     createCooldownMs: 2000,
