@@ -9,10 +9,10 @@ const load = (env) => {
     return app;
 };
 
-test('the old game API and the unfinished accounts API are gone', async () => {
+test('there is no accounts API while accounts are off', async () => {
     const app = load({ ACCOUNTS_ENABLED: 'false' });
     await request(app).get('/api/games/state/anything').expect(404);
-    await request(app).post('/api/auth/register').send({}).expect(404);
+    await request(app).post('/api/account/code').send({}).expect(404);
 });
 
 test('health reveals nothing about the server', async () => {
@@ -36,4 +36,9 @@ test('a wildcard origin allows subdomains and nothing else', () => {
         expect(previews.test(origin)).toBe(false);
     }
     expect(toOrigin('https://crazy8s.me')).toBe('https://crazy8s.me');
+});
+
+test('accounts refuse to start half configured', () => {
+    expect(() => load({ ACCOUNTS_ENABLED: 'true', MONGODB_URI: '' })).toThrow(/MONGODB_URI/);
+    expect(() => load({ ACCOUNTS_ENABLED: 'true', MONGODB_URI: 'mongodb://127.0.0.1:1/x', RESEND_API_KEY: '', EMAIL_TO_LOG: '' })).toThrow(/RESEND_API_KEY/);
 });

@@ -36,7 +36,7 @@ const Tutorial = ({ settings, onSettings, onPlay, onLeave, leaveLabel }) => {
         <Dialog title="You're ready to play">
           <p>You can look up the rules in the menu during any game.</p>
           {onPlay && (
-            <form className="name-form" onSubmit={(e) => { e.preventDefault(); onPlay(name.trim() || savedName()); }}>
+            <form className="dialog-form" onSubmit={(e) => { e.preventDefault(); onPlay(name.trim() || savedName()); }}>
               {!savedName() && (
                 <label>
                   Your name

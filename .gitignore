@@ -354,3 +354,6 @@ test-connection-fix.js
 
 # Browser automation output
 .playwright-mcp/
+
+# Holds email addresses
+backups/

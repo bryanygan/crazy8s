@@ -5,7 +5,7 @@ import { saveName, savedName } from '../utils/guest';
 import { hasLearned } from '../utils/learned';
 import { cleanCode, clearInvite, inviteCode } from '../utils/invite';
 
-const Home = ({ send, playNow, onLearn }) => {
+const Home = ({ send, playNow, onLearn, signedIn, onAccount }) => {
   const [invite, setInvite] = useState(inviteCode);
   const [joining, setJoining] = useState(Boolean(invite));
   const [name, setName] = useState(savedName);
@@ -20,10 +20,12 @@ const Home = ({ send, playNow, onLearn }) => {
     else playNow(name);
   };
 
-  const learn = () => {
+  // Leaves this page, so remember what was typed
+  const goTo = (open) => () => {
     if (name.trim()) saveName(name.trim());
-    onLearn();
+    open();
   };
+  const learn = goTo(onLearn);
 
   const stopJoining = () => {
     clearInvite();
@@ -67,6 +69,7 @@ const Home = ({ send, playNow, onLearn }) => {
           </>
         )}
         {(invite || (!joining && hasLearned())) && <button type="button" className="button button-quiet" onClick={learn}>Learn how to play</button>}
+        {onAccount && !joining && <button type="button" className="button button-quiet" onClick={goTo(onAccount)}>{signedIn ? 'Your account' : 'Sign in'}</button>}
       </form>
     </main>
   );
