@@ -1,0 +1,22 @@
+# Checks the live game every 15 minutes or so. GitHub emails whoever last
+# changed this schedule when a check fails.
+name: Uptime
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The website
+        run: curl -fsS --retry 4 --retry-all-errors --retry-delay 20 -m 20 https://crazy8s.me | grep -q '<div id="root">'
+      - name: The game server
+        run: curl -fsS --retry 4 --retry-all-errors --retry-delay 20 -m 20 https://crazy8s-production.up.railway.app/health | grep -q healthy
+      - name: Players can connect
+        run: curl -fsS --retry 4 --retry-all-errors --retry-delay 20 -m 20 'https://crazy8s-production.up.railway.app/socket.io/?EIO=4&transport=polling' | grep -q '"sid"'

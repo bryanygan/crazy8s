@@ -41,7 +41,7 @@ With Docker instead: `docker compose up --build` in `crazy8s-game`, then open ht
 - **During a game** their seat is held. After 20 seconds a bot plays for them until they come back.
 - **Before a game starts** they lose their place after a minute.
 - **If everybody is gone**, the game pauses and is removed after ten minutes.
-- Games live in the server's memory, so restarting the server ends them.
+- **If the server restarts for an update**, it hands its games to the new one, and players are back in their seats after a few seconds. This needs the accounts database. Without it, or after a crash, games end.
 
 ## How it is released
 

@@ -24,8 +24,11 @@ No database is needed unless accounts are on.
 | `src/realtime/gameServer.js` | Rooms, seats, turn clock, bots, and every socket event |
 | `src/realtime/autoPlayer.js` | Moves made by bots and for people who have gone |
 | `src/realtime/input.js`, `strangers.js` | Cleaning input, rate limits, names, set phrases |
+| `src/realtime/handover.js` | Carries running games to the next server when this one is replaced |
+| `src/watch.js` | Daily counts, and emails about problems |
 | `src/accounts/` | Optional accounts, described below |
-| `scripts/backup.js` | Saves and restores the accounts database |
+| `scripts/backup.js` | Saves and restores the accounts database, and sends the weekly email |
+| `scripts/loadtest.js` | Fills a test server with games. Never use it on the live one |
 
 The rules for players are in [RULES.md](../../RULES.md). The browser has its own copy in `frontend/src/game/rules.js`, and `frontend/src/__tests__/server-rules.test.js` checks that the two agree.
 
@@ -63,6 +66,27 @@ All but the first two need `Authorization: Bearer <token>`.
 | `EMAIL_FROM` | The sender. Its domain must be verified with Resend |
 | `EMAIL_TO_LOG` | `true` writes codes to the log instead. **Never on the live site** |
 | `EMAILS_PER_DAY` | Stops sending before the provider's limit. 90 if not set |
+
+### Updating without ending games
+
+When Railway replaces the server, the old one gets a stop signal, puts its games in the `handover` collection and closes. The new one looks there for its first five minutes. Browsers reconnect by themselves. For this to work on Railway:
+
+- the start command must be `node src/server.js`. `npm start` does not pass the signal on
+- the health check must be `/health`, so that the new server is up before the old one stops
+- `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` must leave time to finish, 20 is plenty
+
+The new version must understand games saved by the old one. If you change what `models/game.js` keeps, make sure that old games still work, or deploy when nobody is playing.
+
+### Hearing about problems
+
+Errors on the server, and up to two a day from browsers, are emailed to `ALERT_EMAIL`, once a day for each kind. On Mondays the backup job emails the week's counts of games started, finished and abandoned. [`uptime.yml`](../../.github/workflows/uptime.yml) checks the live site every 15 minutes or so, and GitHub emails you if it is down.
+
+| Variable | Meaning |
+|------|------|
+| `ALERT_EMAIL` | Who hears about problems. Nobody if not set |
+| `MAX_GAMES` | Games at once before "The server is full". 500 if not set |
+| `TRUST_PROXY` | Proxies in front of the server: 2 on Railway. If it is wrong, limits for each visitor don't work |
+| `NETWORK_LIMITS` | `off` lifts the limits for each network, for load tests only |
 
 ### Backups
 

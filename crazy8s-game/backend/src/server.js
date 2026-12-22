@@ -3,7 +3,8 @@ require('dotenv').config();
 
 const http = require('http');
 const { Server } = require('socket.io');
-const { app, allowedOrigins, accounts } = require('./app');
+const { app, allowedOrigins, accounts, addressOf, watch } = require('./app');
+const createHandover = require('./realtime/handover');
 const attachGameServer = require('./realtime/gameServer');
 const logger = require('./utils/logger');
 
@@ -20,6 +21,10 @@ const start = () => {
     });
     const games = attachGameServer(io, {
         accounts,
+        addressOf: process.env.NETWORK_LIMITS === 'off' ? undefined : addressOf, // off only for load tests
+        watch,
+        handover: accounts && createHandover(accounts.db),
+        maxGames: Number(process.env.MAX_GAMES) || undefined,
         debugEvents: !isProduction && process.env.DEBUG_EVENTS === 'true'
     });
 
@@ -29,16 +34,17 @@ const start = () => {
     });
 
     let stopping = false;
-    const stop = (reason, exitCode) => {
+    const stop = async (reason, exitCode) => {
         if (stopping) return;
         stopping = true;
         logger.info(`Shutting down: ${reason}`);
-        setTimeout(() => process.exit(exitCode), 5000).unref();
-        games.close();
-        io.close(async () => {
-            await accounts?.close();
-            process.exit(exitCode);
-        });
+        setTimeout(() => process.exit(exitCode), 12000).unref();
+        // A game may be what broke, so after a crash they end with the server
+        await games.close({ handOver: exitCode === 0 });
+        await new Promise(resolve => io.close(resolve));
+        await watch.close();
+        await accounts?.close();
+        process.exit(exitCode);
     };
 
     process.on('SIGTERM', () => stop('SIGTERM', 0));

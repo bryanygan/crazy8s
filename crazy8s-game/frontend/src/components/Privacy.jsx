@@ -19,9 +19,11 @@ const Privacy = () => {
       <ul>
         <li><strong>The name you type</strong> is shown to the people in your game. It doesn't have to be your real name.</li>
         <li><strong>Your moves and messages</strong> pass through our server to the other players. We don't keep messages. A game is removed from the server soon after everyone has left it.</li>
+        <li><strong>When we update the server</strong>, running games are stored in our database for a few seconds, and at most about 15 minutes, so that they can carry on.</li>
+        <li><strong>If the page breaks</strong>, your browser tells us what went wrong and where in our code. That goes into the same log, without your name or your game.</li>
         <li><strong>If somebody reports your name</strong>, that name and the game's code go into our server log for up to 30 days, so that we can look at it.</li>
         <li><strong>A random number</strong> made by your browser tells us when the same person keeps leaving games early. The server forgets it after 15 minutes, or a little later when it next tidies up.</li>
-        <li><strong>Your IP address</strong> is needed to send you the game. We use it for up to an hour to stop people asking for too many sign-in codes. The companies that run our servers may keep it in their own logs for longer.</li>
+        <li><strong>Your IP address</strong> is needed to send you the game. We use it for up to an hour to stop people asking for too many sign-in codes or opening too many games. The companies that run our servers may keep it in their own logs for longer.</li>
         <li><strong>The result of a game with other people</strong> is kept for one day, without your name, so that you can add it to an account.</li>
       </ul>
 

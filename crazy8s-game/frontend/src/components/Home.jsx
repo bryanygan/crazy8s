@@ -72,7 +72,7 @@ const Home = ({ send, playNow, turnSeconds, onLearn, signedIn, onAccount }) => {
         {(invite || (!joining && hasLearned())) && <button type="button" className="button button-quiet" onClick={learn}>Learn how to play</button>}
         {onAccount && !joining && <button type="button" className="button button-quiet" onClick={goTo(onAccount)}>{signedIn ? 'Your account' : 'Sign in'}</button>}
       </form>
-      <p className="small-print"><a href="/privacy">Privacy</a></p>
+      <p className="small-print"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></p>
     </main>
   );
 };
