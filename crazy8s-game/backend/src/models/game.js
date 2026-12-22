@@ -1011,6 +1011,7 @@ class Game {
             this.startNextRound();
             this.emitEvent('roundStarted', { round: this.currentRound });
         }, NEXT_ROUND_DELAY_MS);
+        this.nextRoundTimer.unref();
     }
 
     // Manual start next round (can be called by safe players)
