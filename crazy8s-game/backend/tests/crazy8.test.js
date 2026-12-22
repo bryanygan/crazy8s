@@ -272,7 +272,6 @@ describe('Crazy 8s Game Integration Tests', () => {
             game.drawPile = [];
             game.discardPile = [{ suit: 'Hearts', rank: '7' }];
             
-            const player = game.getPlayerById('p1');
             const result = game.drawCards('p1', 5);
             
             expect(result.success).toBe(true);
@@ -291,7 +290,7 @@ describe('Crazy 8s Game Integration Tests', () => {
         test('should handle card not in hand', () => {
             game.startGame();
             
-            const fakeCard = { suit: 'Hearts', rank: 'King' };
+            const [fakeCard] = game.getPlayerById('p2').hand; // so p1 cannot have it
             const result = game.playCard('p1', fakeCard);
             
             expect(result.success).toBe(false);

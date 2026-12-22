@@ -13,7 +13,7 @@ export const LESSONS = [
       { say: 'Now the others take their turns, from left to right.', bot: 'olive', plays: '3♥' },
       { bot: 'biscuit', plays: '3♦' },
       { bot: 'waffles', plays: '9♦' },
-      { say: 'You have no diamonds, but the same number works too. Play your 9.', play: '9♣', or: 'No need to draw. Your 9 fits on their 9.' },
+      { say: 'You have no diamonds, but the same rank works too. Play your 9.', play: '9♣', or: 'No need to draw. Your 9 fits on their 9.' },
       { say: "Get rid of all your cards and you're safe. The last player still holding cards is out." }
     ]
   },
@@ -24,7 +24,7 @@ export const LESSONS = [
     steps: [
       { say: "You have no clubs and no 3. When nothing fits, draw a card.", draw: '4♣' },
       { say: 'Lucky! The 4 of clubs fits, so you can play it right away.', play: '4♣', or: 'You could pass and keep it, but it fits. Play your 4 of clubs.' },
-      { say: "If the card you draw doesn't fit, tap Pass and keep it for later." }
+      { say: "If nothing fits after you draw, your turn ends by itself. If something does, you can still tap Pass." }
     ]
   },
   {
@@ -32,7 +32,7 @@ export const LESSONS = [
     top: 'K♦',
     hand: '8♣ 5♠ 10♠ 6♥',
     steps: [
-      { say: 'An 8 goes on anything, and you choose the next suit. Pick the one you have most of.', play: '8♣', or: 'No need to draw. An 8 fits on anything.' },
+      { say: 'An 8 fits on any suit, and you choose the next one. Pick the one you have most of.', play: '8♣', or: 'No need to draw. An 8 fits on any suit.' },
       {
         say: ({ suit }) => (suit === 'Spades'
           ? 'Spades it is, and you have two of them. The whole table shows the suit in play.'
@@ -61,10 +61,10 @@ export const LESSONS = [
     turn: 'waffles',
     steps: [
       { say: 'Watch out, Waffles is about to attack you.', bot: 'waffles', plays: '2♦' },
-      { say: 'A 2 makes you draw 2 cards, unless you answer with a 2 of your own. Play yours!', play: '2♠', or: 'You could draw them, but you have a 2. Play it and Olive has to deal with it.' },
-      { say: 'Now Olive has to draw 4, or find an answer.', bot: 'olive', plays: 'A♠' },
-      { say: "An ace adds 4 more. That's 8 cards for Biscuit!", bot: 'biscuit', draws: 8 },
-      { say: 'Answer with the same number, or with the 2 or ace of the same suit. The total keeps growing.' }
+      { say: 'You owe 2 cards, unless you answer with any 2 or the ace of diamonds. Play your 2!', play: '2♠', or: 'You could draw them, but you have a 2. Play it and Olive has to deal with it.' },
+      { say: 'Now Olive owes 4. Any 2 or the ace of spades would pass it on.', bot: 'olive', plays: 'A♠' },
+      { say: "Olive had the ace! It adds 4 more, so that's 8 cards for Biscuit.", bot: 'biscuit', draws: 8 },
+      { say: "Only the same rank, or the 2 or ace of the same suit, passes it on. An 8 can't." }
     ]
   },
   {
@@ -72,7 +72,7 @@ export const LESSONS = [
     top: '5♥',
     hand: '7♥ 7♣ 7♦ K♣',
     steps: [
-      { say: 'Cards with the same number go together. Tap the 7 of hearts first, then your other 7s.', play: '7♥ 7♣ 7♦', or: 'That works, but you can get rid of all three 7s at once. Try it.' },
+      { say: 'Cards of the same rank go together. Tap the 7 of hearts first, then your other 7s.', play: '7♥ 7♣ 7♦', or: 'That works, but you can get rid of all three 7s at once. Try it.' },
       { say: 'They land in the order you tapped them. The next player has to match the one on top.' }
     ]
   },

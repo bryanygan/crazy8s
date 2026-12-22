@@ -40,6 +40,7 @@ const SignIn = ({ askForCode, signIn, onClose }) => {
           ? <>We sent a 6-digit code to <strong className="address">{email.trim()}</strong>. It can take a minute, and may land in spam.</>
           : "Keep your results on any device. We'll email you a code, so there's no password. New here? This makes your account."}
       </p>
+      {!request && <p className="note">Accounts are for people aged 16 or over. <a href="/privacy" target="_blank" rel="noreferrer">How we use your data</a></p>}
       <form className="dialog-form" onSubmit={submit}>
         {request ? (
           <label key="code">

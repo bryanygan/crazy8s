@@ -657,8 +657,8 @@ class Game {
             };
         }
 
-        // Check if player has already drawn this turn
-        if (this.playersWhoHaveDrawn.has(playerId) && this.drawStack === 0) {
+        // Check if player has already drawn this turn, whether by choice or as a penalty
+        if (this.pendingTurnPass === playerId || (this.playersWhoHaveDrawn.has(playerId) && this.drawStack === 0)) {
             return {
                 success: false,
                 error: 'You have already drawn a card this turn'
@@ -1190,18 +1190,14 @@ class Game {
         const suitToMatch = this.declaredSuit || topCard.suit;
 
         for (const card of player.hand) {
-            if (card.rank === '8') {
-                return true;
-            }
-
             if (this.drawStack > 0) {
                 if (this.canCounterDraw(card)) {
                     return true;
                 }
-                continue;
+                continue; // not even an 8 stops a draw
             }
 
-            if (card.suit === suitToMatch || card.rank === topCard.rank) {
+            if (card.rank === '8' || card.suit === suitToMatch || card.rank === topCard.rank) {
                 return true;
             }
         }

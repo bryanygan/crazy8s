@@ -8,8 +8,10 @@ const MAX_PLAYERS = 4;
 
 const WaitingRoom = ({ game, me, isHost, settings, onSettings, send, onLeave }) => {
   const [copied, setCopied] = useState(false);
+  const [blocked, setBlocked] = useState(false); // sharing didn't work, so show the link itself
+  const turnSeconds = game.turnSeconds ?? settings.turnSeconds;
   const host = game.players.find(p => p.id === game.gameCreator);
-  const enough = game.players.length > 1;
+  const enough = game.players.filter(p => p.isBot || p.isConnected).length > 1;
   const link = inviteLink(game.gameId);
 
   const share = async () => {
@@ -23,7 +25,7 @@ const WaitingRoom = ({ game, me, isHost, settings, onSettings, send, onLeave }) 
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (error) {
-      // Closed the share sheet, or copying is blocked. The code is on screen.
+      if (error.name !== 'AbortError') setBlocked(true); // otherwise they closed the share sheet
     }
   };
 
@@ -41,10 +43,16 @@ const WaitingRoom = ({ game, me, isHost, settings, onSettings, send, onLeave }) 
         <strong>{game.gameId}</strong>
         <button type="button" className="button" onClick={share}>{copied ? 'Copied' : 'Share link'}</button>
       </div>
+      {blocked && (
+        <label>
+          <span role="status">Sharing didn't work. Copy this link instead:</span>
+          <input value={link} readOnly onFocus={(e) => e.target.select()} />
+        </label>
+      )}
       <ul className="players">
         {game.players.map(p => (
           <li key={p.id}>
-            {p.name}{p.id === me && ' (you)'}
+            <strong><bdi>{p.name}</bdi>{p.id === me && ' (you)'}</strong>
             <span>
               {role(p)}
               {isHost && p.id !== me && (
@@ -58,12 +66,12 @@ const WaitingRoom = ({ game, me, isHost, settings, onSettings, send, onLeave }) 
         )}
       </ul>
       {isHost && (
-        <Choice label="Time per turn" value={settings.turnSeconds} options={TURN_LIMITS} onChange={(turnSeconds) => onSettings({ turnSeconds })} />
+        <Choice label="Time per turn" value={turnSeconds} options={TURN_LIMITS} onChange={(turnSeconds) => onSettings({ turnSeconds })} />
       )}
       {isHost
         ? (
-          <button type="button" className="button" disabled={!enough} onClick={() => send('startGame', { timerSettings: timerSettings(settings.turnSeconds) })}>
-            {enough ? 'Start game' : 'Waiting for someone to join'}
+          <button type="button" className="button" disabled={!enough} onClick={() => send('startGame', { timerSettings: timerSettings(turnSeconds) })}>
+            {enough ? 'Start game' : (game.players.length > 1 ? 'Waiting for them to come back' : 'Waiting for someone to join')}
           </button>
         )
         : <p role="status">Waiting for {host?.name} to start the game.</p>}

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { CardFace } from './Card';
 import { SUITS } from '../game/cards';
+import { timerSettings } from '../hooks/useSettings';
 import { saveName, savedName } from '../utils/guest';
 import { hasLearned } from '../utils/learned';
 import { cleanCode, clearInvite, inviteCode } from '../utils/invite';
 
-const Home = ({ send, playNow, onLearn, signedIn, onAccount }) => {
+const Home = ({ send, playNow, turnSeconds, onLearn, signedIn, onAccount }) => {
   const [invite, setInvite] = useState(inviteCode);
   const [joining, setJoining] = useState(Boolean(invite));
   const [name, setName] = useState(savedName);
@@ -16,7 +17,7 @@ const Home = ({ send, playNow, onLearn, signedIn, onAccount }) => {
     e.preventDefault();
     saveName(name.trim());
     if (joining) send('joinGame', { playerName: name, gameId: cleanCode(code) });
-    else if (e.nativeEvent.submitter?.value === 'private') send('createGame', { playerName: name });
+    else if (e.nativeEvent.submitter?.value === 'private') send('createGame', { playerName: name, timerSettings: timerSettings(turnSeconds) });
     else playNow(name);
   };
 
@@ -40,7 +41,7 @@ const Home = ({ send, playNow, onLearn, signedIn, onAccount }) => {
         {SUITS.map(suit => <CardFace key={suit} card={{ rank: '8', suit }} />)}
       </div>
       <h1>{invite ? "You're invited" : "Crazy 8's"}</h1>
-      <p>{invite ? "Pick a name to join your friends for Crazy 8's." : 'Empty your hand before everyone else does.'}</p>
+      <p>{invite ? "Pick a name to join your friends for Crazy 8's." : "Get rid of your cards. Don't be the last one holding any."}</p>
       <form className="home-form" onSubmit={submit}>
         <label>
           Your name
@@ -71,6 +72,7 @@ const Home = ({ send, playNow, onLearn, signedIn, onAccount }) => {
         {(invite || (!joining && hasLearned())) && <button type="button" className="button button-quiet" onClick={learn}>Learn how to play</button>}
         {onAccount && !joining && <button type="button" className="button button-quiet" onClick={goTo(onAccount)}>{signedIn ? 'Your account' : 'Sign in'}</button>}
       </form>
+      <p className="small-print"><a href="/privacy">Privacy</a></p>
     </main>
   );
 };

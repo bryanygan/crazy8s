@@ -177,7 +177,7 @@ describe('Game Class Tests', () => {
         });
 
         test('should reject play when player doesn\'t have card', () => {
-            const fakeCard = { suit: 'Hearts', rank: 'King' };
+            const [fakeCard] = game.getPlayerById('p2').hand; // so p1 cannot have it
             
             const result = game.playCard('p1', fakeCard);
             

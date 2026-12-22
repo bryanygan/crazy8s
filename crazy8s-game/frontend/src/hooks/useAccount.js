@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SERVER_URL } from '../config';
 import { saveName, savedName } from '../utils/guest';
-import { claim, session } from '../utils/session';
+import { claim, kept, session } from '../utils/session';
 
 const OFFLINE = "We couldn't reach the server. Check your connection and try again.";
 
@@ -26,10 +26,12 @@ const call = async (method, path, body) => {
 // `available` is false while the server has accounts switched off
 export const useAccount = ({ available, send }) => {
   const [account, setAccount] = useState(null);
-  const [keptClaim, setKeptClaim] = useState(null); // the guest game that signing in saved
+  const [keptClaim, setKeptClaim] = useState(kept.get); // the guest game that signing in saved
 
   const forget = useCallback(() => {
     session.clear();
+    kept.clear();
+    setKeptClaim(null);
     setAccount(null);
     send('signOut');
   }, [send]);
@@ -52,7 +54,10 @@ export const useAccount = ({ available, send }) => {
   const signIn = useCallback(async (request, code) => {
     const lastGame = claim.get();
     const result = await call('POST', '/session', { request, code, name: savedName(), claim: lastGame ?? undefined });
-    if (result.kept) setKeptClaim(lastGame);
+    if (result.kept) {
+      kept.set(lastGame);
+      setKeptClaim(lastGame);
+    }
     session.set(result.token);
     claim.clear();
     if (!savedName()) saveName(result.account.name);
