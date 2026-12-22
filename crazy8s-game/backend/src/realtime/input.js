@@ -19,6 +19,9 @@ const clamp = (value, min, max, fallback) => {
     return Number.isFinite(number) ? Math.min(max, Math.max(min, Math.round(number))) : fallback;
 };
 
+const cleanCode = (value) => cleanText(value, 20).toUpperCase();
+const cleanGuest = (value) => (typeof value === 'string' && /^[\w-]{8,64}$/.test(value) ? value : null);
+
 const cleanTimerSettings = (value) => {
     const settings = value && typeof value === 'object' ? value : {};
     const timerDuration = clamp(settings.timerDuration, 15, 300, 60);
@@ -51,4 +54,4 @@ class RateLimiter {
     }
 }
 
-module.exports = { cleanName, cleanChat, cleanTimerSettings, cleanCards, RateLimiter };
+module.exports = { cleanName, cleanChat, cleanCode, cleanGuest, cleanTimerSettings, cleanCards, RateLimiter };

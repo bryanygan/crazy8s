@@ -39,8 +39,9 @@ class Game {
     }
 
     generateGameId() {
-        const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-        return 'game_' + Array.from({ length: 9 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+        // Short enough to read out. No vowels, so no words, and nothing that looks like something else
+        const alphabet = 'BCDFGHJKMNPQRTVWXYZ2346789';
+        return Array.from({ length: 5 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
     }
 
     initializePlayers(playerIds, playerNames) {
@@ -155,6 +156,7 @@ class Game {
                 isSafe: player.isSafe,
                 isEliminated: player.isEliminated,
                 isConnected: player.isConnected,
+                isBot: Boolean(player.isBot),
                 isCurrentPlayer: player.id === (currentPlayer ? currentPlayer.id : null)
             })),
             drawPileSize: this.drawPile.length,
