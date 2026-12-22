@@ -15,6 +15,8 @@ That requires four things a friends-only launch would not:
 
 ## Where things stand
 
+This section describes the project before Phase 0. Phases 0 and 1 have since fixed B1-B7 on `launch/phase-0-1` and on staging, but **not in production**.
+
 The core card rules work, and `dev` has improved: all 108 backend tests pass, `App.js` is down to 1,785 lines, React is on 18, and cards work with a keyboard. The parts around the rules are not ready.
 
 ### Launch blockers
@@ -88,25 +90,26 @@ The roadmap assumes the recommended answer to each.
 
 ### Phase 0: One codebase, with a safety net
 
-- [ ] Merge `main` into `dev`, keeping the vulnerability fixes.
-- [ ] Fix `.gitignore`; commit lockfiles and tests.
-- [ ] Run tests and builds on every pull request from the root `.github/` folder.
-- [ ] Add full-tournament tests for 2, 3 and 4 players.
-- [ ] Create a Railway **staging** environment with its own database, deployed from `dev`.
-- [ ] Delete unused files, including `backend/src/socket.js`.
+- [x] Merge `main` into the `dev` code, keeping the vulnerability fixes (on `launch/phase-0-1`, not yet merged back).
+- [x] Fix `.gitignore`; commit lockfiles and tests.
+- [ ] Run tests and builds on every pull request from the root `.github/` folder. The workflow is written, but has not run on GitHub yet.
+- [x] Add full-tournament tests for 2, 3 and 4 players.
+- [x] Create a Railway **staging** environment. It has no database yet, because accounts are off.
+- [ ] Deploy staging automatically from `dev`. Today it is deployed by hand with `railway up`.
+- [x] Delete unused files, including `backend/src/socket.js`.
 
 **Done when:** `dev` contains everything, CI runs, and staging is up. The only failing test is B1.
 
 ### Phase 1: Make the game trustworthy
 
-- [ ] **B1:** reset round state, and tell players when a round starts automatically.
-- [ ] **B2, B4:** remove debug events from production; check membership on every event and host status for start and timer changes.
-- [ ] **B3, B6:** give each player a secret seat token, required to rejoin. Stop using socket IDs as player IDs.
-- [ ] **B5:** remove the unused REST game routes.
-- [ ] **B7:** run the timer on the server; a bot plays for absent players after a grace period.
-- [ ] Limit events per connection; validate names, chat and all incoming data.
-- [ ] Settle the Queen and penalty rules in the engine and `RULES.md` together.
-- [ ] Fix the Railway settings: allowed origins, proxy trust, log level, unused variables.
+- [x] **B1:** reset round state, and tell players when a round starts automatically.
+- [x] **B2, B4:** remove debug events from production; check membership on every event and host status for start and timer changes.
+- [x] **B3, B6:** give each player a secret seat token, required to rejoin. Stop using socket IDs as player IDs.
+- [x] **B5:** remove the unused REST game routes.
+- [x] **B7:** run the timer on the server; a bot plays for absent players after a grace period.
+- [x] Limit events per connection; validate names, chat and all incoming data.
+- [x] Settle the Queen and penalty rules in the engine and `RULES.md` together.
+- [ ] Fix the production Railway settings: allowed origins, proxy trust, log level, unused variables.
 - [ ] **Deploy this to production** without waiting for the new UI, with login and sign-up hidden until Phase 4.
 
 **Done when:** 2, 3 and 4 player games finish over real sockets, including after a refresh, and tests cover each exploit above.
@@ -150,6 +153,7 @@ The roadmap assumes the recommended answer to each.
 
 ### Phase 4: Accounts that last
 
+- [ ] Upgrade `mongoose` and `mongodb` first: the installed versions have critical security advisories. They are not loaded while accounts are off.
 - [ ] Write and commit the MongoDB user models; test that accounts survive a restart.
 - [ ] If the database is down, fail sign-up clearly. Never pretend to save an account.
 - [ ] Password reset and email verification through an email provider.
