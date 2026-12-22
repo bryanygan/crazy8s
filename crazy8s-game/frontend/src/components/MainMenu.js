@@ -1,14 +1,11 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useConnection } from '../contexts/ConnectionContext';
+import { ACCOUNTS_ENABLED } from '../config';
 import gameBackground from '../game-background.jpg';
-import { FaUserFriends, FaPlay, FaUsers, FaCog, FaLock, FaRocket, FaSignInAlt } from "react-icons/fa";
-import { GoTrophy } from "react-icons/go";
-import { LuCrown } from "react-icons/lu";
+import { FaPlay, FaUsers, FaLock, FaRocket, FaSignInAlt } from "react-icons/fa";
 
 const MainMenu = ({ onGameCreated, onGameJoined }) => {
   const { isAuthenticated, user, login, register, logout } = useAuth();
-  const { socket } = useConnection();
   
   const [currentView, setCurrentView] = useState('main'); // 'main', 'startGame', 'joinGame', 'login', 'signup'
   const [formData, setFormData] = useState({
@@ -92,7 +89,6 @@ const MainMenu = ({ onGameCreated, onGameJoined }) => {
     
     setIsLoading(true);
     try {
-      console.log('🎮 Creating game as:', formData.name);
       // Remove duplicate socket emission - only call the callback which will handle emission
       if (onGameCreated) {
         onGameCreated({ 
@@ -112,12 +108,6 @@ const MainMenu = ({ onGameCreated, onGameJoined }) => {
     
     setIsLoading(true);
     try {
-      console.log('🚪 Joining game:', formData.gameId, 'as', formData.name);
-      socket.emit('joinGame', {
-        gameId: formData.gameId.trim(),
-        playerName: formData.name.trim()
-      });
-      
       if (onGameJoined) {
         onGameJoined({ 
           gameId: formData.gameId.trim(),
@@ -204,6 +194,7 @@ const MainMenu = ({ onGameCreated, onGameJoined }) => {
         value={formData[field]}
         onChange={(e) => handleInputChange(field, e.target.value)}
         placeholder={placeholder}
+        maxLength={field === 'name' ? 20 : undefined}
         style={{
           width: '100%',
           padding: '12px',
@@ -347,26 +338,11 @@ const MainMenu = ({ onGameCreated, onGameJoined }) => {
           position: 'relative',
           zIndex: 10,
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-end',
           alignItems: 'center',
           padding: '24px'
         }}>
-          <div style={{ display: 'flex', gap: '16px' }}>
-            <button className="glass-effect button-enhanced" style={{
-              padding: '12px',
-              border: 'none',
-              borderRadius: '12px',
-              color: 'hsl(var(--foreground))',
-              cursor: 'pointer',
-              fontSize: '16px',
-              fontFamily: 'Inter, sans-serif',
-              transition: 'var(--transition-smooth)'
-            }}>
-              <FaCog />
-            </button>
-          </div>
-          
-          <div style={{ display: 'flex', gap: '12px' }}>
+          {ACCOUNTS_ENABLED && <div style={{ display: 'flex', gap: '12px' }}>
             {!isAuthenticated ? (
               <>
                 <button
@@ -446,7 +422,7 @@ const MainMenu = ({ onGameCreated, onGameJoined }) => {
                 </button>
               </div>
             )}
-          </div>
+          </div>}
         </nav>
 
         {/* Main content */}
@@ -563,348 +539,6 @@ const MainMenu = ({ onGameCreated, onGameJoined }) => {
               }}><FaUsers /></span>
               Join Game
             </button>
-          </div>
-
-          {/* Feature cards */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: window.innerWidth < 768 ? '1fr' : 'repeat(3, 1fr)',
-            gap: '24px',
-            maxWidth: '1024px',
-            width: '100%'
-          }}>
-            <div 
-              className="arena-card group"
-              style={{
-                background: 'var(--card-gradient)',
-                border: '1px solid hsl(var(--border) / 0.5)',
-                borderRadius: '8px',
-                padding: '24px',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-                boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)'
-              }}
-              onMouseEnter={(e) => {
-                const card = e.currentTarget;
-                const iconBg = card.querySelector('.icon-bg');
-                const icon = card.querySelector('.icon-svg');
-                
-                card.style.transform = 'scale(1.05)';
-                card.style.boxShadow = '0 0 0 1px hsl(var(--primary) / 0.2), 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)';
-                
-                if (iconBg) {
-                  iconBg.style.backgroundColor = 'hsl(var(--primary) / 0.2)';
-                }
-                if (icon) {
-                  icon.style.color = 'hsl(var(--primary-glow))';
-                }
-              }}
-              onMouseLeave={(e) => {
-                const card = e.currentTarget;
-                const iconBg = card.querySelector('.icon-bg');
-                const icon = card.querySelector('.icon-svg');
-                
-                card.style.transform = 'scale(1)';
-                card.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-                
-                if (iconBg) {
-                  iconBg.style.backgroundColor = 'hsl(var(--primary) / 0.1)';
-                }
-                if (icon) {
-                  icon.style.color = 'hsl(var(--primary))';
-                }
-              }}
-            >
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                textAlign: 'center',
-                gap: '16px',
-                pointerEvents: 'none'
-              }}>
-                <div 
-                  className="icon-bg"
-                  style={{
-                    padding: '16px',
-                    background: 'hsl(var(--primary) / 0.1)',
-                    borderRadius: '50%',
-                    transition: 'background-color 0.3s ease'
-                  }}
-                >
-                  <FaUserFriends 
-                    className="icon-svg"
-                    size={32}
-                    color="hsl(var(--primary))"
-                    style={{ transition: 'color 0.3s ease' }}
-                  />
-                </div>
-                <h3 style={{
-                  fontSize: '20px',
-                  fontFamily: 'Inter, sans-serif',
-                  fontWeight: 600,
-                  color: 'hsl(var(--foreground))',
-                  margin: 0
-                }}>Friends</h3>
-                <p style={{
-                  color: 'hsl(var(--muted-foreground))',
-                  fontSize: '14px',
-                  lineHeight: 1.5,
-                  margin: 0,
-                  fontFamily: 'Inter, sans-serif'
-                }}>Connect with friends and challenge them to matches</p>
-                <button 
-                  style={{
-                    width: '100%',
-                    padding: '8px 16px',
-                    background: 'transparent',
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '6px',
-                    color: 'hsl(var(--foreground))',
-                    cursor: 'pointer',
-                    fontSize: '14px',
-                    fontFamily: 'Inter, sans-serif',
-                    fontWeight: 500,
-                    transition: 'all 0.2s ease',
-                    pointerEvents: 'auto'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.stopPropagation();
-                    e.target.style.backgroundColor = 'hsl(var(--accent))';
-                    e.target.style.color = 'hsl(var(--accent-foreground))';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.stopPropagation();
-                    e.target.style.backgroundColor = 'transparent';
-                    e.target.style.color = 'hsl(var(--foreground))';
-                  }}
-                >
-                  View Friends
-                </button>
-              </div>
-            </div>
-
-            <div 
-              className="arena-card group"
-              style={{
-                background: 'var(--card-gradient)',
-                border: '1px solid hsl(var(--border) / 0.5)',
-                borderRadius: '8px',
-                padding: '24px',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-                boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)'
-              }}
-              onMouseEnter={(e) => {
-                const card = e.currentTarget;
-                const iconBg = card.querySelector('.icon-bg');
-                const icon = card.querySelector('.icon-svg');
-                
-                card.style.transform = 'scale(1.05)';
-                card.style.boxShadow = '0 0 0 1px hsl(var(--accent) / 0.2), 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)';
-                
-                if (iconBg) {
-                  iconBg.style.backgroundColor = 'hsl(var(--accent) / 0.2)';
-                }
-                if (icon) {
-                  icon.style.color = 'hsl(45 93% 70%)'; // Brighter accent
-                }
-              }}
-              onMouseLeave={(e) => {
-                const card = e.currentTarget;
-                const iconBg = card.querySelector('.icon-bg');
-                const icon = card.querySelector('.icon-svg');
-                
-                card.style.transform = 'scale(1)';
-                card.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-                
-                if (iconBg) {
-                  iconBg.style.backgroundColor = 'hsl(var(--accent) / 0.1)';
-                }
-                if (icon) {
-                  icon.style.color = 'hsl(var(--accent))';
-                }
-              }}
-            >
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                textAlign: 'center',
-                gap: '16px',
-                pointerEvents: 'none'
-              }}>
-                <div 
-                  className="icon-bg"
-                  style={{
-                    padding: '16px',
-                    background: 'hsl(var(--accent) / 0.1)',
-                    borderRadius: '50%',
-                    transition: 'background-color 0.3s ease'
-                  }}
-                >
-                  <GoTrophy 
-                    className="icon-svg"
-                    size={32}
-                    color="hsl(var(--accent))"
-                    style={{ transition: 'color 0.3s ease' }}
-                  />
-                </div>
-                <h3 style={{
-                  fontSize: '20px',
-                  fontFamily: 'Inter, sans-serif',
-                  fontWeight: 600,
-                  color: 'hsl(var(--foreground))',
-                  margin: 0
-                }}>Leaderboards</h3>
-                <p style={{
-                  color: 'hsl(var(--muted-foreground))',
-                  fontSize: '14px',
-                  lineHeight: 1.5,
-                  margin: 0,
-                  fontFamily: 'Inter, sans-serif'
-                }}>Compete for the top spot on global rankings</p>
-                <button 
-                  style={{
-                    width: '100%',
-                    padding: '8px 16px',
-                    background: 'transparent',
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '6px',
-                    color: 'hsl(var(--foreground))',
-                    cursor: 'pointer',
-                    fontSize: '14px',
-                    fontFamily: 'Inter, sans-serif',
-                    fontWeight: 500,
-                    transition: 'all 0.2s ease',
-                    pointerEvents: 'auto'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.stopPropagation();
-                    e.target.style.backgroundColor = 'hsl(var(--accent))';
-                    e.target.style.color = 'hsl(var(--accent-foreground))';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.stopPropagation();
-                    e.target.style.backgroundColor = 'transparent';
-                    e.target.style.color = 'hsl(var(--foreground))';
-                  }}
-                >
-                  View Rankings
-                </button>
-              </div>
-            </div>
-
-            <div 
-              className="arena-card group"
-              style={{
-                background: 'var(--card-gradient)',
-                border: '1px solid hsl(var(--border) / 0.5)',
-                borderRadius: '8px',
-                padding: '24px',
-                transition: 'all 0.3s ease',
-                cursor: 'pointer',
-                boxShadow: '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)'
-              }}
-              onMouseEnter={(e) => {
-                const card = e.currentTarget;
-                const iconBg = card.querySelector('.icon-bg');
-                const icon = card.querySelector('.icon-svg');
-                
-                card.style.transform = 'scale(1.05)';
-                card.style.boxShadow = '0 0 0 1px hsl(var(--secondary) / 0.2), 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)';
-                
-                if (iconBg) {
-                  iconBg.style.backgroundColor = 'hsl(var(--secondary) / 0.2)';
-                }
-                if (icon) {
-                  icon.style.color = 'hsl(220 91% 70%)'; // Brighter secondary
-                }
-              }}
-              onMouseLeave={(e) => {
-                const card = e.currentTarget;
-                const iconBg = card.querySelector('.icon-bg');
-                const icon = card.querySelector('.icon-svg');
-                
-                card.style.transform = 'scale(1)';
-                card.style.boxShadow = '0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06)';
-                
-                if (iconBg) {
-                  iconBg.style.backgroundColor = 'hsl(var(--secondary) / 0.1)';
-                }
-                if (icon) {
-                  icon.style.color = 'hsl(var(--secondary))';
-                }
-              }}
-            >
-              <div style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                textAlign: 'center',
-                gap: '16px',
-                pointerEvents: 'none'
-              }}>
-                <div 
-                  className="icon-bg"
-                  style={{
-                    padding: '16px',
-                    background: 'hsl(var(--secondary) / 0.1)',
-                    borderRadius: '50%',
-                    transition: 'background-color 0.3s ease'
-                  }}
-                >
-                  <LuCrown 
-                    className="icon-svg"
-                    size={32}
-                    color="hsl(var(--secondary))"
-                    style={{ transition: 'color 0.3s ease' }}
-                  />
-                </div>
-                <h3 style={{
-                  fontSize: '20px',
-                  fontFamily: 'Inter, sans-serif',
-                  fontWeight: 600,
-                  color: 'hsl(var(--foreground))',
-                  margin: 0
-                }}>Tournaments</h3>
-                <p style={{
-                  color: 'hsl(var(--muted-foreground))',
-                  fontSize: '14px',
-                  lineHeight: 1.5,
-                  margin: 0,
-                  fontFamily: 'Inter, sans-serif'
-                }}>Join competitive tournaments and win prizes</p>
-                <button 
-                  style={{
-                    width: '100%',
-                    padding: '8px 16px',
-                    background: 'transparent',
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '6px',
-                    color: 'hsl(var(--foreground))',
-                    cursor: 'pointer',
-                    fontSize: '14px',
-                    fontFamily: 'Inter, sans-serif',
-                    fontWeight: 500,
-                    transition: 'all 0.2s ease',
-                    pointerEvents: 'auto'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.stopPropagation();
-                    e.target.style.backgroundColor = 'hsl(var(--accent))';
-                    e.target.style.color = 'hsl(var(--accent-foreground))';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.stopPropagation();
-                    e.target.style.backgroundColor = 'transparent';
-                    e.target.style.color = 'hsl(var(--foreground))';
-                  }}
-                >
-                  Join Tournament
-                </button>
-              </div>
-            </div>
           </div>
         </div>
 

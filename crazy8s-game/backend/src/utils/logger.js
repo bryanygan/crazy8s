@@ -86,6 +86,7 @@ const logger = winston.createLogger({
   levels: logLevels,
   format: logFormat,
   transports,
+  silent: process.env.NODE_ENV === 'test',
   exitOnError: false
 });
 
