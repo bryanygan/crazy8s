@@ -17,7 +17,7 @@ const DEFAULTS = {
     absentMoveMs: 2500, // pause before each move the server makes for them
     botMoveMs: { slow: [2800, 4500], normal: [1500, 2800], fast: [500, 1300] }, // how long bots seem to think, at least and at most
     // Extra time to watch the last play land. Matches the animation in the frontend's Flight.jsx.
-    showPlayMs: (cards) => (cards > 1 ? 1200 + cards * 260 : 550),
+    showPlayMs: (cards) => (cards > 1 ? 1350 + cards * 280 : 600),
     matchWaitMs: 10 * 1000, // how long "Play now" waits for people before adding bots
     emptyGameTtlMs: 10 * 60 * 1000, // how long a game with nobody connected is kept
     createCooldownMs: 2000,
