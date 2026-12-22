@@ -136,3 +136,19 @@ button:disabled { cursor: default; }
 .people span { flex: 1; min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .people button { font-size: 16px; }
 .people button:disabled { text-decoration: none; }
+.rules { display: grid; gap: 10px; font-size: 16px; line-height: 1.32; }
+.rules strong { font-weight: 800; }
+.rules dl { display: grid; gap: 5px; margin: 0; }
+.rules dl div { display: flex; align-items: center; gap: 10px; }
+.rules dt { display: flex; flex: none; justify-content: flex-end; gap: 4px; width: 52px; }
+.rules dt b { display: grid; place-items: center; width: 24px; height: 30px; border-radius: 5px; background: var(--room); color: #fff; font-size: 17px; font-weight: 800; }
+.rules dd { margin: 0; }
+@media (max-height: 740px) {
+  .page { gap: 12px; padding-block: 16px; }
+  .home-cards { margin-bottom: 4px; font-size: 64px; }
+  .home-form { gap: 12px; margin-top: 0; }
+  .home-friends { margin-top: 4px; }
+}
+.name-form { display: grid; gap: 12px; }
+.name-form label { display: grid; gap: 6px; font-weight: 600; }
+.name-form input { width: 100%; min-height: 56px; padding: 8px 16px; border: 0; border-radius: var(--round); background: #f1ecee; }

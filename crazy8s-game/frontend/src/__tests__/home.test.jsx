@@ -8,9 +8,10 @@ const show = (path = '/') => {
   window.history.replaceState(null, '', path);
   const send = vi.fn();
   const playNow = vi.fn();
-  render(<Home send={send} playNow={playNow} />);
+  const onLearn = vi.fn();
+  render(<Home send={send} playNow={playNow} onLearn={onLearn} />);
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ann' } });
-  return { send, playNow };
+  return { send, playNow, onLearn };
 };
 const click = (name) => fireEvent.click(screen.getByRole('button', { name }));
 
@@ -51,4 +52,18 @@ test('people can be muted and reported, bots cannot', () => {
   click('Report the name Bo');
   expect(send).toHaveBeenCalledWith('report', { playerId: 'B' });
   expect(screen.queryByText('Olive')).toBeNull();
+});
+
+test('learning is offered to newcomers, also from an invite, and keeps their name', () => {
+  const { onLearn } = show();
+  click('Learn how to play');
+  expect(onLearn).toHaveBeenCalled();
+  expect(localStorage.getItem('crazy8s_name')).toBe('Ann');
+});
+
+test('an invite can wait until you have learned the game', () => {
+  const { onLearn } = show('/join/kt4r7');
+  click('Learn how to play');
+  expect(onLearn).toHaveBeenCalled();
+  expect(window.location.pathname).toBe('/join/kt4r7');
 });
