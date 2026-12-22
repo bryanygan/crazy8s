@@ -11,11 +11,12 @@ const label = (player) => {
   return status(player) + (player.isConnected ? '' : ', away');
 };
 
-const Seat = ({ player, isTurn }) => (
+const Seat = ({ player, isTurn, said }) => (
   <li className="seat" data-player={player.id} data-turn={isTurn || undefined} data-idle={player.isSafe || player.isEliminated || undefined}>
     <span className="seat-backs" aria-hidden="true">
       {Array.from({ length: Math.min(player.handSize, MAX_BACKS) }, (_, i) => <i key={i} />)}
     </span>
+    {said && <span className="said" role="status"><span className="sr-only">{player.name} said </span>{said}</span>}
     <span className="seat-name">{player.name}</span>
     <span className="seat-status">
       {label(player)}

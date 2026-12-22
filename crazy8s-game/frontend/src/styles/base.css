@@ -1,5 +1,9 @@
 /* The room takes the colour of the suit in play. Everything else is white or a
    shade of that colour. */
+/* Registered so that they fade, and everything that uses them fades together */
+@property --room { syntax: '<color>'; inherits: true; initial-value: #b81b39; }
+@property --deep { syntax: '<color>'; inherits: true; initial-value: #8f0f28; }
+@property --lit { syntax: '<color>'; inherits: true; initial-value: #d5304f; }
 :root, [data-room=Hearts] { --room: #b81b39; --deep: #8f0f28; --lit: #d5304f; }
 [data-room=Diamonds] { --room: #b0490a; --deep: #833503; --lit: #cd611b; }
 [data-room=Clubs] { --room: #12633d; --deep: #0a4529; --lit: #1f8253; }
@@ -17,7 +21,8 @@
   font: 500 18px/1.4 'Gabarito Variable', system-ui, sans-serif;
   color: #fff;
   background: var(--room);
-  transition: background-color 400ms;
+  transition: --room 400ms, --deep 400ms, --lit 400ms;
+  overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
 }
 

@@ -52,14 +52,10 @@ export const whatFits = (game) => {
   return rank === '8' ? `a ${suit} or any 8` : `a ${suit}, ${article(rank)} ${rank} or any 8`;
 };
 
-export const whyNot = (card, selected, game) => {
-  if (selected.length) {
-    const last = rankName(selected.at(-1).rank);
-    return `Only another ${last} can go on that ${last}.`;
-  }
-  if (game.drawStack > 0) return `You owe ${game.drawStack} cards. To pass them on, play ${whatFits(game)}.`;
-  const rank = rankName(card.rank);
-  return `That ${rank} is a ${oneOf(card.suit)}. Play ${whatFits(game)}.`;
+// Hints share one line, so keep them short
+export const whyNot = (selected, game) => {
+  if (selected.length) return `Only another ${rankName(selected.at(-1).rank)} can go on top`;
+  return `Needs ${whatFits(game)}`;
 };
 
 // Picks or drops a card. Dropping one also drops any later card that relied on it.

@@ -1,6 +1,6 @@
 import { isPlayable, keepsTurn, togglePick, whatFits, whyNot } from '../game/rules';
-import { describeMove } from '../game/describe';
-import { layoutFan } from '../game/fan';
+import { describeMove, summariseMove } from '../game/describe';
+import { handHeight, layoutFan } from '../game/fan';
 
 const card = (rank, suit = 'Hearts') => ({ rank, suit, id: `${rank} ${suit}` });
 const table = (topCard, extra = {}, players = 3) => ({
@@ -46,7 +46,7 @@ test('a declared suit replaces the suit of the 8', () => {
   const game = table('8 of Clubs', { declaredSuit: 'Hearts' });
   expect(isPlayable(card('5', 'Hearts'), [], game)).toBe(true);
   expect(isPlayable(card('5', 'Clubs'), [], game)).toBe(false);
-  expect(whyNot(card('5', 'Clubs'), [], game)).toBe('That 5 is a club. Play a heart or any 8.');
+  expect(whyNot([], game)).toBe('Needs a heart or any 8');
 });
 
 test('picks keep their order, and dropping one drops those that relied on it', () => {
@@ -66,6 +66,21 @@ test('moves read as plain sentences', () => {
   expect(describeMove(played, game, 'A')).toBe('Bo played the 8 of clubs and chose hearts');
   expect(describeMove({ ...played, suit: null, skipped: ['A'] }, game, 'A')).toBe('Bo played the 8 of clubs and skipped you');
   expect(describeMove({ type: 'drew', playerId: 'A', count: 1 }, game, 'A')).toBe('You drew 1 card');
+});
+
+test('the visible summary keeps to what matters', () => {
+  const game = table('8 of Clubs');
+  const move = { type: 'played', playerId: 'B', cards: [card('2', 'Clubs'), card('2')], suit: null, owed: 0, reversed: false, skipped: [] };
+  expect(summariseMove(move, game, 'A')).toBe('Bo played 2 cards');
+  expect(summariseMove({ ...move, owed: 4 }, game, 'A')).toBe('Bo made it 4 to draw');
+  expect(summariseMove({ ...move, skipped: ['A'], reversed: true }, game, 'A')).toBe('Bo skipped you');
+});
+
+test('the hand keeps one height, so the table above never moves', () => {
+  for (const [width, base, step] of [[362, 77, 30], [292, 65, 30], [700, 135, 40]]) {
+    const room = handHeight(width, base, step);
+    for (let count = 0; count <= 20; count++) expect(layoutFan(count, width, base, step, room).height).toBe(room);
+  }
 });
 
 test.each([[1, 362], [8, 362], [24, 362], [40, 362], [30, 900]])('a hand of %i fits in %ipx with tappable cards', (count, width) => {

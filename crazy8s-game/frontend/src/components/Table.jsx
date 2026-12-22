@@ -23,6 +23,17 @@ const othersInOrder = (players, me) => {
   return [...players.slice(mine + 1), ...players.slice(0, mine)];
 };
 
+// The latest thing each player said, for a few seconds
+const useSpoken = (message) => {
+  const [recent, setRecent] = useState([]);
+  useEffect(() => {
+    if (!message) return;
+    setRecent(all => [...all.filter(m => m.playerId !== message.playerId), message]);
+    setTimeout(() => setRecent(all => all.filter(m => m !== message)), 3000);
+  }, [message]);
+  return (playerId) => recent.find(m => m.playerId === playerId)?.text;
+};
+
 const Table = ({ state, isHost, settings, onSettings }) => {
   const { game, me, hand, clock, messages, nextRoundAt, send, leave, playNow, muted, toggleMute } = state;
   const [selected, setSelected] = useState([]);
@@ -49,22 +60,15 @@ const Table = ({ state, isHost, settings, onSettings }) => {
     setOpen(o => (o === 'suit' ? null : o));
   }, [lastMove, game.currentPlayerId, game.roundNumber]);
 
-  // Set phrases pop up briefly, since there is no conversation to open
-  const [spoken, setSpoken] = useState(null);
-  const lastSaid = game.isPublic ? messages.at(-1) : null;
-  useEffect(() => {
-    setSpoken(lastSaid);
-    const timer = setTimeout(() => setSpoken(null), 3000);
-    return () => clearTimeout(timer);
-  }, [lastSaid]);
+  const saidBy = useSpoken(game.isPublic ? messages.at(-1) : null);
 
   useEffect(() => {
     if (open === 'chat') setRead(messages.length);
   }, [open, messages]);
 
   const pick = (card) => {
-    if (!myTurn) return setProblem("It's not your turn yet.");
-    if (!isPlayable(card, selected, game)) return setProblem(whyNot(card, selected, game));
+    if (!myTurn) return setProblem("It's not your turn yet");
+    if (!isPlayable(card, selected, game)) return setProblem(whyNot(selected, game));
     setProblem('');
     setSelected(togglePick(selected, card, game));
   };
@@ -83,15 +87,13 @@ const Table = ({ state, isHost, settings, onSettings }) => {
 
   const hint = () => {
     if (problem) return problem;
-    if (myself?.isEliminated) return "You're out. Stay to watch, or leave from the menu.";
-    if (myself?.isSafe) return "You're safe! Waiting for the round to end.";
+    if (myself?.isEliminated) return "You're out of this one";
+    if (myself?.isSafe) return "You're safe! Watch the rest";
     if (!myTurn) return `${game.currentPlayer ?? 'Nobody'} is playing`;
     if (selected.length > 1) return `The ${cardName(selected.at(-1))} goes on top`;
     if (selected.length === 1) return 'Play it, or add more cards';
-    if (!canPlaySomething) return mustDecide ? 'Nothing fits. Pass your turn.' : game.drawStack ? `You have to draw ${game.drawStack}` : 'Nothing fits. Draw a card.';
-    const fits = `Play ${whatFits(game)}`;
-    if (game.drawStack) return `${fits}, or draw ${game.drawStack}`;
-    return mustDecide ? `${fits}, or pass` : fits;
+    if (!canPlaySomething) return mustDecide ? 'Nothing fits, so pass' : game.drawStack ? `You have to draw ${game.drawStack}` : 'Nothing fits, so draw a card';
+    return `Play ${whatFits(game)}`;
   };
 
   const nextGame = () => playNow();
@@ -107,6 +109,7 @@ const Table = ({ state, isHost, settings, onSettings }) => {
     <main className="table" ref={tableRef} data-my-turn={myTurn || undefined}>
       <header className="table-bar">
         <span>Round {game.roundNumber}</span>
+        {saidBy(me) && <span className="said" role="status"><span className="sr-only">You said </span>{saidBy(me)}</span>}
         <span>
           <button type="button" onClick={() => setOpen('chat')}>{game.isPublic ? 'Say' : 'Chat'}{unread && <i className="unread" />}{unread && <span className="sr-only">, new messages</span>}</button>
           <button type="button" onClick={() => setOpen('menu')}>Menu</button>
@@ -114,7 +117,7 @@ const Table = ({ state, isHost, settings, onSettings }) => {
       </header>
 
       <ul className="seats" data-count={game.players.length - 1} aria-label="Other players">
-        {othersInOrder(game.players, me).map(p => <Seat key={p.id} player={p} isTurn={p.id === game.currentPlayerId} />)}
+        {othersInOrder(game.players, me).map(p => <Seat key={p.id} player={p} said={saidBy(p.id)} isTurn={p.id === game.currentPlayerId} />)}
       </ul>
 
       <Trail game={{ ...game, trail }} me={me} />
@@ -128,8 +131,8 @@ const Table = ({ state, isHost, settings, onSettings }) => {
           <span className="top-card" role="img" aria-label={`Top card, ${cardName(top)}. Suit in play, ${suit.toLowerCase()}`}>
             <CardFace card={top} />
           </span>
+          {clock?.timeLeft != null && <p className="seconds" data-low={clock.isWarning || undefined}>{clock.timeLeft}<span className="sr-only"> seconds left</span></p>}
         </div>
-        {clock?.timeLeft != null && <p className="seconds" data-low={clock.isWarning || undefined}>{clock.timeLeft}<span className="sr-only"> seconds left</span></p>}
       </div>
 
       <p className="hint" role="status" data-problem={problem ? true : undefined}>{hint()}</p>
@@ -159,7 +162,6 @@ const Table = ({ state, isHost, settings, onSettings }) => {
       </div>
       )}
 
-      {spoken && <p className="spoken" key={messages.length} role="status">{spoken.playerId === me ? 'You' : spoken.name}: {spoken.text}</p>}
 
       {flying && <Flight key={flying.id} move={flying} from={from} onLand={land} />}
 

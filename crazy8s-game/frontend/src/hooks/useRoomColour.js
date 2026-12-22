@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 
 const paint = (suit) => {
   document.documentElement.dataset.room = suit;
-  const colour = getComputedStyle(document.documentElement).getPropertyValue('--room').trim();
+  // Not --room, which is still fading from the last colour
+  const colour = getComputedStyle(document.documentElement).getPropertyValue(`--${suit.toLowerCase()}`).trim();
   if (colour) document.querySelector('meta[name=theme-color]')?.setAttribute('content', colour);
 };
 

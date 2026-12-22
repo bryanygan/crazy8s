@@ -12,6 +12,7 @@
 
 /* The table never scrolls: the centre takes whatever height is left */
 .table {
+  isolation: isolate;
   display: grid;
   grid-template: auto auto auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr);
   height: 100dvh;
@@ -26,16 +27,19 @@
 .unread { position: absolute; top: 8px; right: 0; width: 9px; height: 9px; border-radius: 50%; background: #fff; }
 
 .seats { display: flex; justify-content: space-around; gap: 6px; }
-.seat { display: grid; justify-items: center; min-width: 0; flex: 0 1 130px; padding: 6px 8px; border-radius: 14px; line-height: 1.2; text-align: center; transition: background-color var(--quick); }
+.seat { position: relative; display: grid; justify-items: center; min-width: 0; flex: 0 1 130px; padding: 6px 8px; border-radius: 14px; line-height: 1.2; text-align: center; transition: background-color var(--quick); }
 .seat[data-turn] { background: #fff; color: var(--ink); }
 .seat[data-idle] { opacity: .7; }
 .seat-backs { display: flex; height: 26px; margin-bottom: 4px; padding-right: 11px; }
 .seat-backs i { width: 18px; margin-right: -11px; border: 2px solid var(--deep); border-radius: 4px; background: #fff; }
 .seat[data-turn] .seat-backs i { background: var(--room); border-color: #fff; }
+/* A bubble over the speaker's cards, or in the bar for me: never over the game */
+.said { padding: 2px 11px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 700; line-height: 24px; white-space: nowrap; animation: appear var(--quick); }
+.seat .said { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); }
 .seat-name { max-width: 100%; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .seat-status { font-size: 15px; }
 
-.trail { margin-top: 8px; text-align: center; }
+.trail { min-width: 0; margin-top: 6px; text-align: center; }
 .trail ol { display: flex; justify-content: center; gap: 10px; min-height: 66px; }
 .trail li { width: 52px; opacity: .72; }
 .trail li[data-latest] { opacity: 1; }
@@ -46,43 +50,44 @@
 .trail-drew { display: grid; place-items: center; height: 100%; border: 2px dashed #fff; border-radius: 5px; font-size: 17px; font-weight: 700; }
 .trail-count { position: absolute; top: -5px; right: -9px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); font-size: 13px; font-weight: 700; }
 .trail-name { display: block; overflow: hidden; font-size: 14px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
-.trail p { min-height: 1.3em; font-size: 17px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+.trail p { overflow: hidden; font-size: 17px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
 
-.centre { position: relative; display: grid; place-content: center; justify-items: center; min-height: 0; container-type: size; }
-.suit-clock { position: absolute; inset: 50% auto auto 50%; width: min(100cqw, 112cqh); transform: translate(-50%, -50%); }
+/* Behind everything, so its symbol can be bigger than the space between the text */
+.centre { position: relative; z-index: -1; display: grid; place-content: center; justify-items: center; min-height: 0; container-type: size; }
+.suit-clock { position: absolute; inset: 50% auto auto 50%; width: min(100cqw, max(112cqh, 215px)); transform: translate(-50%, -50%); }
 .suit-clock-empty { fill: var(--deep); }
 .suit-clock-full { fill: var(--lit); }
-.suit-clock path { transition: fill 400ms; }
 .suit-clock rect { transition: transform 1s linear; }
-.piles { position: relative; display: flex; gap: .18em; font-size: min(27cqw, 36cqh, 150px); }
+.piles { position: relative; display: flex; gap: .18em; font-size: min(27cqw, 52cqh, 150px); }
 .piles > * { width: 1em; height: 1.42em; }
 .draw-pile { padding: 0; border: 4px solid #fff; border-radius: .12em; background: var(--deep); color: #fff; font-size: 1em; }
 .draw-pile span { font-size: .34em; font-weight: 800; }
 .flight { position: fixed; z-index: 5; inset: 0; pointer-events: none; }
 .flight > span { position: absolute; }
 .flight .card-face { box-shadow: 0 0 0 1px rgb(34 16 26 / .12), 0 6px 18px rgb(34 16 26 / .35); }
-.seconds { position: relative; font-size: min(40px, 17cqh); font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.seconds[data-low] { padding: 0 .5em; border-radius: 999px; background: #fff; color: var(--ink); }
+/* Beside the cards, so nothing moves when it comes and goes */
+.piles .seconds { position: absolute; top: 50%; left: 100%; width: auto; min-width: 1.7em; height: auto; margin-left: .3em; font-size: .36em; font-weight: 800; line-height: 1.4; text-align: center; font-variant-numeric: tabular-nums; transform: translateY(-50%); }
+.seconds[data-low] { border-radius: 999px; background: #fff; color: var(--ink); }
 
-.hint { min-height: 1.2em; margin: 6px 0 0; font-size: 22px; font-weight: 800; line-height: 1.15; text-align: center; text-wrap: balance; }
+/* One line, always, so the table never shifts. The longest hint fits at any width. */
+.hint { overflow: hidden; margin: 6px 0 0; font-size: min(22px, 5.6vw); font-weight: 800; line-height: 26px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 
-.hand { min-width: 0; padding-top: 58px; }
+.hand { min-width: 0; padding-top: 50px; }
 .hand-fan { position: relative; }
 .hand-card { position: absolute; top: 0; left: 0; padding: 0; border: 0; border-radius: .12em; background: none; font-size: 1em; transition: transform var(--quick); }
 .hand-card .card-face { box-shadow: -1px 0 0 rgb(34 16 26 / .22), 0 2px 5px rgb(34 16 26 / .25); }
 .hand-card[data-dim] .card-face { background: color-mix(in srgb, var(--room) 28%, #fff); }
 .hand-card:focus-visible { z-index: 1; }
-.pick { position: absolute; top: 0; left: 0; color: #fff; pointer-events: none; transition: transform var(--quick); }
-.pick-number { position: absolute; top: -16px; left: -8px; display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; background: var(--ink); font-size: 15px; font-weight: 700; }
-.pick-top { position: absolute; top: -37px; left: -12px; padding: 1px 7px; border-radius: 7px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.pick-number, .pick-top { position: absolute; z-index: 2; top: 0; left: 0; pointer-events: none; animation: appear var(--quick) backwards 60ms; }
+@keyframes appear { from { opacity: 0; } }
+.pick-number { display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; background: var(--ink); color: #fff; font-size: 15px; font-weight: 700; }
+.pick-top { border-radius: 7px; text-align: center; background: #fff; color: var(--ink); font-size: 14px; font-weight: 700; line-height: 1.3; }
 
 .actions { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; margin-top: 10px; }
 .actions-one { grid-template-columns: 1fr; }
-.spoken { position: fixed; top: 34%; left: 50%; max-width: calc(100% - 32px); padding: 8px 18px; border-radius: 14px; background: #fff; color: var(--ink); font-size: 20px; font-weight: 700; box-shadow: 0 4px 16px rgb(0 0 0 / .3); transform: translateX(-50%); pointer-events: none; }
 
 @media (max-height: 620px) and (max-width: 899px) {
   .trail ol { display: none; }
-  .hand { padding-top: 52px; }
 }
 
 /* Room to sit around the table */
@@ -112,10 +117,9 @@
   .trail li { width: 60px; text-align: center; }
   .trail-move { width: 42px; height: 60px; font-size: 42px; }
   .trail-move .card-corner { font-size: 26px; }
-  .trail p { text-wrap: wrap; }
+  .trail p { min-height: 2.6em; text-wrap: wrap; white-space: normal; }
   .centre { grid-area: centre; }
-  .seconds { font-size: min(56px, 15cqh); }
-  .hint { grid-area: hint; min-height: 3.3em; margin-top: 14px; font-size: 28px; text-align: left; }
+  .hint { grid-area: hint; height: 96px; margin-top: 8px; font-size: 28px; line-height: 32px; text-align: left; white-space: normal; }
   .hand { grid-area: hand; }
   .actions { grid-area: actions; align-self: end; grid-template-columns: 1fr; }
   .actions .button { min-height: 64px; font-size: 22px; }
@@ -142,5 +146,5 @@
   .hint { grid-area: hint; align-self: center; }
   .actions { grid-area: actions; margin: 0; }
   .actions .button { min-height: 44px; }
-  .hand { grid-area: hand; padding-top: 48px; }
+  .hand { grid-area: hand; padding-top: 46px; }
 }

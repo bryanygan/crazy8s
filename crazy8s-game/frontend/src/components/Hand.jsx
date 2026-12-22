@@ -1,7 +1,11 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CardFace } from './Card';
 import { cardName } from '../game/cards';
-import { layoutFan } from '../game/fan';
+import { cornerOf, handHeight, layoutFan } from '../game/fan';
+
+const LIFT = 0.2; // how far a picked card rises, in card widths
+const TAG_WIDTH = 38;
+const OUTSIDE = 10; // how far a tag may go past the hand before it nears the screen's edge
 
 const useSpace = () => {
   const ref = useRef(null);
@@ -30,7 +34,9 @@ const Hand = ({ cards, selected, canPick, onPick }) => {
   const [ref, { width, viewport }] = useSpace();
   const roomy = width >= 560;
   const base = roomy ? Math.min(136, viewport * 0.15) : Math.min(84, viewport * 0.115);
-  const fan = layoutFan(cards.length, width, base, roomy ? 40 : 30);
+  const minStep = roomy ? 40 : 28;
+  const room = useMemo(() => handHeight(width, base, minStep), [width, base, minStep]);
+  const fan = layoutFan(cards.length, width, base, minStep, room);
   const order = (card) => selected.findIndex(s => s.id === card.id);
 
   const place = (i, lifted) => {
@@ -39,8 +45,23 @@ const Hand = ({ cards, selected, canPick, onPick }) => {
     return {
       width: fan.cardWidth,
       height: fan.cardWidth * 1.42,
-      transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg) translateY(${lifted ? -fan.cardWidth * 0.24 : 0}px)`
+      transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg) translateY(${lifted ? -fan.cardWidth * LIFT : 0}px)`
     };
+  };
+
+  // Upright, and kept on screen however far the card leans
+  const mark = (card, n) => {
+    const spot = fan.cards[cards.findIndex(c => c.id === card.id)] ?? { x: 0, y: 0, angle: 0 };
+    const { x, y } = cornerOf(spot, fan.cardWidth, fan.cardWidth * LIFT);
+    const tag = Math.min(width + OUTSIDE - TAG_WIDTH, Math.max(-OUTSIDE, x - TAG_WIDTH / 2));
+    return (
+      <span key={card.id} aria-hidden="true">
+        {selected.length > 1 && n === selected.length - 1 && (
+          <span className="pick-top" style={{ width: TAG_WIDTH, transform: `translate(${tag}px, ${y - 34}px)` }}>Top</span>
+        )}
+        <span className="pick-number" style={{ transform: `translate(${Math.max(-OUTSIDE, x - 11)}px, ${y - 11}px)` }}>{n + 1}</span>
+      </span>
+    );
   };
 
   return (
@@ -67,12 +88,7 @@ const Hand = ({ cards, selected, canPick, onPick }) => {
           );
         })}
         {/* Drawn last so neighbouring cards never cover them */}
-        {selected.map((card, n) => (
-          <span key={card.id} className="pick" style={place(cards.findIndex(c => c.id === card.id), true)} aria-hidden="true">
-            {selected.length > 1 && n === selected.length - 1 && <span className="pick-top">Top</span>}
-            <span className="pick-number">{n + 1}</span>
-          </span>
-        ))}
+        {selected.map(mark)}
       </div>
     </div>
   );

@@ -38,7 +38,7 @@ test('picked cards are numbered, the last is marked as the top, and they are sen
 test('a card that does not fit says why instead of being picked', () => {
   setUp();
   click('king of spades');
-  expect(screen.getByText('That king is a spade. Play a heart, a 7 or any 8.')).toBeInTheDocument();
+  expect(screen.getByText('Needs a heart, a 7 or any 8')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
 });
 
