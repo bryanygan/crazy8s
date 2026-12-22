@@ -207,11 +207,26 @@ describe('stacking a different rank', () => {
         expect(play(4, [...J(3), eight], 'Hearts')).toMatchObject({ success: true, next: 'b' });
     });
 
-    test('Queens only give the turn back with 2 players', () => {
+    test.each([2, 3, 4])('with %i players two Queens cancel out and it is your turn again', (players) => {
         const queens = [card('Queen', 'Hearts'), card('Queen', 'Diamonds')];
-        expect(play(2, [...queens, seven]).success).toBe(true);
-        expect(play(3, [...queens, seven]).success).toBe(false);
-        expect(play(3, queens).next).toBe('b');
+        const result = play(players, queens);
+        expect(result.next).toBe('a');
+        expect(result.game.direction).toBe(1);
+        expect(play(players, [...queens, seven, otherSeven])).toMatchObject({ success: true, next: 'b' });
+    });
+
+    test.each([3, 4])('with %i players an odd Queen reverses and passes the turn', (players) => {
+        const [one, two, three] = ['Hearts', 'Clubs', 'Diamonds'].map(suit => card('Queen', suit));
+        const last = 'abcd'[players - 1];
+        expect(play(players, [three, seven]).success).toBe(false);
+        expect(play(players, [one, two, three, seven]).success).toBe(false);
+        expect(play(players, [one, two, three]).next).toBe(last);
+    });
+
+    test('Queens and Jacks each need their own run', () => {
+        const queens = [card('Queen', 'Hearts'), card('Queen', 'Diamonds')];
+        expect(play(4, [...queens, card('Jack', 'Diamonds')])).toMatchObject({ success: true, next: 'c' });
+        expect(play(4, [...queens, card('Jack', 'Diamonds'), seven]).success).toBe(false);
     });
 
     test('a Queen after enough Jacks reverses as usual', () => {
@@ -229,7 +244,8 @@ describe('what players are told about a move', () => {
         ['two Jacks with 3 players', 3, [J, card('Jack', 'Clubs')], ['b', 'c'], false],
         ['Jack with 2 players', 2, [J], ['b'], false],
         ['Queen with 2 players', 2, [Q], ['b'], false],
-        ['Queen with 3 players', 3, [Q], [], true]
+        ['Queen with 3 players', 3, [Q], [], true],
+        ['two Queens with 3 players', 3, [Q, card('Queen', 'Clubs')], [], false]
     ])('%s', (_, count, cards, skipped, reversed) => {
         const game = table(count, { hands: { a: [...cards, spare(), spare()] } });
         expect(lastMove(game, 'a', cards)).toMatchObject({ skipped, reversed });

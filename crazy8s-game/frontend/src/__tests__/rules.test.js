@@ -21,7 +21,13 @@ test('in a bigger game it takes enough Jacks to skip everybody else', () => {
   const enough = (players) => jacks.map((_, i) => keepsTurn(jacks.slice(0, i + 1), players));
   expect(enough(3)).toEqual([false, true, false, false]);
   expect(enough(4)).toEqual([false, false, true, false]);
-  expect(keepsTurn([card('Queen'), card('Queen', 'Clubs')], 3)).toBe(false);
+});
+
+test('Queens cancel out in pairs in a bigger game', () => {
+  const queens = ['Clubs', 'Spades', 'Hearts', 'Diamonds'].map(suit => card('Queen', suit));
+  for (const players of [3, 4]) {
+    expect(queens.map((_, i) => keepsTurn(queens.slice(0, i + 1), players))).toEqual([false, true, false, true]);
+  }
 });
 
 test('7s cannot go on a single Jack with 4 players', () => {

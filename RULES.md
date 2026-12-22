@@ -70,10 +70,10 @@ You can only add a card of a different rank if the turn would come back to you a
 | Players left in the round | What brings the turn back |
 |------|--------|
 | 2 | Ending on a Jack or a Queen |
-| 3 | 2 Jacks (they skip both other players) |
-| 4 | 3 Jacks (they skip all three other players) |
+| 3 | 2 Jacks (they skip both other players), or 2 Queens |
+| 4 | 3 Jacks (they skip all three other players), or 2 Queens |
 
-- With 3 or 4 players, Queens never bring the turn back. An even number of them only restores the direction.
+- With 3 or 4 players, Queens cancel out in pairs: the direction is restored and it is your turn again, whether or not you add more cards. An odd number of Queens reverses the direction and passes the turn.
 - One Jack too many skips you as well, so the turn moves on again.
 
 **Example**: With 4 players, Jack of Diamonds + 7 of Diamonds is not allowed, because the Jack only skips the next player. Three Jacks ending on the Jack of Diamonds, then the 7 of Diamonds, is allowed.

@@ -601,13 +601,13 @@ class Game {
         const playerCount = this.playersInRound().length;
 
         if (playerCount === 2) return lastRank === 'Jack' || lastRank === 'Queen' ? 0 : 1;
-        if (lastRank !== 'Jack') return 1;
 
-        // Each Jack skips one more player, so enough of them go all the way
-        // round. Earlier Jacks in the stack were used up getting the turn back.
-        const lastOther = cards.findLastIndex(card => card.rank !== 'Jack');
-        const jacks = cards.length - 1 - lastOther;
-        return (jacks + 1) % playerCount;
+        // Only the run at the end counts: anything before it was used up
+        // getting the turn back.
+        const run = cards.length - 1 - cards.findLastIndex(card => card.rank !== lastRank);
+        if (lastRank === 'Queen') return run % 2; // pairs cancel out
+        if (lastRank === 'Jack') return (run + 1) % playerCount; // each skips one more player
+        return 1;
     }
 
     // Apply direction, draw penalty, declared suit and turn movement for a play.
@@ -630,8 +630,10 @@ class Game {
         }
 
         const inRound = this.playersInRound();
+        // Two Queens bring the turn back without skipping anybody
+        const cancelledOut = inRound.length > 2 && cards.at(-1).rank === 'Queen';
         return {
-            skipped: steps === 0 ? inRound.filter(p => p !== player) : passed.slice(0, -1),
+            skipped: steps === 0 && !cancelledOut ? inRound.filter(p => p !== player) : passed.slice(0, -1),
             reversed: count('Queen') % 2 === 1 && inRound.length > 2
         };
     }

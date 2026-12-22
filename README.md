@@ -109,7 +109,7 @@ This implementation features a sophisticated stacking system that simulates play
 
 #### With 3 or 4 Players
 
-A single Jack only skips the next player, so it doesn't keep your turn. It takes 2 Jacks with 3 players, or 3 Jacks with 4, to bring the turn back to you. Queens never do. See [RULES.md](RULES.md).
+A single Jack only skips the next player, so it doesn't keep your turn. It takes 2 Jacks with 3 players, or 3 Jacks with 4, to bring the turn back to you. Two Queens cancel out and bring it back at any table size. See [RULES.md](RULES.md).
 
 #### Sequential Stacking Examples (2-Player)
 

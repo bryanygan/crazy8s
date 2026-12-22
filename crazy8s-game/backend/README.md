@@ -139,8 +139,8 @@ The system simulates what happens when cards are played sequentially:
 You keep the turn only if it would come back to you, which is when `turnStepsFor` returns 0:
 
 - **2 players**: the stack ends on a Jack or a Queen
-- **3 players**: it ends on 2 Jacks
-- **4 players**: it ends on 3 Jacks
+- **3 players**: it ends on 2 Jacks or a pair of Queens
+- **4 players**: it ends on 3 Jacks or a pair of Queens
 
 [RULES.md](../../RULES.md) has the full rules.
 

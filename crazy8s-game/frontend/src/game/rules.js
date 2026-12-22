@@ -23,10 +23,11 @@ const canStart = (card, game) => {
 const turnSteps = (stack, playersInRound) => {
   const last = stack.at(-1)?.rank;
   if (playersInRound === 2) return last === 'Jack' || last === 'Queen' ? 0 : 1;
-  if (last !== 'Jack') return 1;
-  // Each Jack skips one more player, so enough of them go all the way round
-  const jacks = stack.length - 1 - stack.findLastIndex(card => card.rank !== 'Jack');
-  return (jacks + 1) % playersInRound;
+  // Only the run at the end counts: anything before it was used up getting the turn back
+  const run = stack.length - 1 - stack.findLastIndex(card => card.rank !== last);
+  if (last === 'Queen') return run % 2; // pairs cancel out
+  if (last === 'Jack') return (run + 1) % playersInRound; // each skips one more player
+  return 1;
 };
 
 // Would the turn come back to you after playing these?

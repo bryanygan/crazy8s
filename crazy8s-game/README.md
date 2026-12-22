@@ -90,7 +90,7 @@ Crazy 8's is a strategic card game similar to Uno, played with a standard 52-car
 **Turn Chain Stacking**: Special cards can chain together when they maintain turn control
 - Example: `Jack♦ → Queen♦ → Queen♣ → King♣` (valid in 1v1)
 - Logic: with 2 players, Jacks and Queens both skip the opponent, and the King ends the turn
-- With 3 or 4 players it takes 2 or 3 Jacks to bring the turn back to you. See [RULES.md](../RULES.md)
+- With 3 or 4 players it takes 2 or 3 Jacks, or a pair of Queens, to bring the turn back to you. See [RULES.md](../RULES.md)
 
 **Draw Effect Stacking**: Aces and 2s accumulate draw penalties
 - Example: `Ace♠ + 2♠ = +6 cards` to next player
