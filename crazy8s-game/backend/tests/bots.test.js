@@ -68,10 +68,18 @@ test('a hard bot keeps its 8 while something else fits', () => {
     expect(game.getPlayerHand('a').some(c => c.rank === '8')).toBe(true);
 });
 
+test('hard bots do not pile on for ever', () => {
+    // They once fed each other bigger and bigger hands, and the game never ended
+    const game = table(['Ace Hearts', 'Ace Clubs', 'Ace Spades', '2 Spades', '2 Clubs', '5 Hearts'], 'Ace Diamonds', 4);
+    game.drawStack = 14;
+    playTurn(game, 'a', 'hard');
+    expect(game.drawStack).toBe(18); // one ace is enough of an answer
+});
+
 test('a huge hand does not slow a hard bot down', () => {
     const { createDeck } = require('../src/utils/deck');
     const game = table([], '4 Hearts');
-    game.players[0].hand = [...createDeck(), ...createDeck()];
+    game.players[0].hand = Array.from({ length: 6 }, createDeck).flat();
     const before = performance.now();
     playTurn(game, 'a', 'hard');
     expect(performance.now() - before).toBeLessThan(500);

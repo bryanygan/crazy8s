@@ -9,7 +9,7 @@ const { isDecent, PHRASES, BOT_NAMES, Leavers } = require('./strangers');
 const MAX_PLAYERS = 4;
 const TRAIL_LENGTH = 6; // recent moves shown to players
 const PUBLIC_TIMER = { enableTimer: true, timerDuration: 30, timerWarningTime: 10 };
-const MOST_SKIPPED = 400; // turns, so that one endless game can't hold up the others
+const SKIP_MS = 200; // so that one long game can't hold up the others
 const MISSES_ALLOWED = 2; // turns in a row somebody may miss before a bot plays for them
 
 const DEFAULTS = {
@@ -845,7 +845,8 @@ const attachGameServer = (io, options = {}) => {
             const { game } = room;
             const { isSafe, isEliminated } = player(seat);
             if (!room.solo || game.gameState !== 'playing' || !(isEliminated || (isSafe && game.roundInProgress))) return;
-            for (let turns = 0; turns < MOST_SKIPPED && game.gameState === 'playing'; turns++) {
+            const until = Date.now() + SKIP_MS;
+            while (Date.now() < until && game.gameState === 'playing') {
                 if (!game.roundInProgress) {
                     if (!isEliminated) break;
                     game.startNextRound();
