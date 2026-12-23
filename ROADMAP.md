@@ -201,7 +201,7 @@ Use the **real table** and the **real rules** with scripted hands. About three m
 - [x] Error reporting, uptime alerts, and counts of games started, finished and abandoned. Problems and a weekly summary arrive by email.
 - [x] Deploy without ending games. The old server hands them to the new one, which is better than waiting for them to finish.
 - [x] Load-test staging. 500 games with 2,000 players: 95% of moves answered within 78 ms, nobody dropped. The limit is 500, with a "server is full" message.
-- [ ] Set a Railway spending limit.
+- [x] Set a Railway spending limit.
 - [x] Page title, icon, link preview image and search description.
 - [x] Security review.
 - [ ] A playtest with 10-20 people who haven't seen the game.

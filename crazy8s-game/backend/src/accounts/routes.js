@@ -1,15 +1,7 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
 const logger = require('../utils/logger');
+const { limit } = require('../utils/limit');
 const { Refused } = require('./accounts');
-
-const limit = (max, minutes) => rateLimit({
-    windowMs: minutes * 60 * 1000,
-    max,
-    message: { error: 'Too many tries. Please wait a while.' },
-    standardHeaders: true,
-    legacyHeaders: false
-});
 
 const tokenIn = (req) => /^Bearer (\S+)$/.exec(req.get('Authorization') ?? '')?.[1];
 
@@ -41,8 +33,8 @@ const accountRoutes = (accounts) => {
     router.post('/code', limit(10, 60), answer(req => accounts.requestCode(req.body?.email)));
     router.post('/session', limit(30, 60), answer(req => accounts.signIn(req.body ?? {})));
     router.get('/', limit(120, 15), signedIn(account => accounts.describe(account)));
-    router.delete('/session', signedIn(async (account, token) => { await accounts.signOut(token); }));
-    router.delete('/', signedIn(async (account) => { await accounts.remove(account); }));
+    router.delete('/session', limit(30, 60), signedIn(async (account, token) => { await accounts.signOut(token); }));
+    router.delete('/', limit(30, 60), signedIn(async (account) => { await accounts.remove(account); }));
     return router;
 };
 

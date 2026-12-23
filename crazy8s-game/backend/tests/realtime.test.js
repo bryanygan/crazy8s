@@ -817,3 +817,29 @@ describe('results for accounts', () => {
         expect(roomOf(client).seats.get(client.seat.playerId).accountId).toBeNull();
     });
 });
+
+describe('nonsense from a browser', () => {
+    test('odd values never reach the error log', async () => {
+        await startServer();
+        const logger = require('../src/utils/logger');
+        const error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+        const [host] = await lobby(2);
+        const odd = { toString: 1, valueOf: 1 };
+        host.socket.emit('botSpeed', { speed: odd });
+        host.socket.emit('updateTimerSettings', { timerSettings: { timerDuration: odd, timerWarningTime: odd } });
+        await waitFor(host, 'success');
+        expect(roomOf(host).timer).toMatchObject({ timerDuration: 60, timerWarningTime: 15 });
+        expect(error).not.toHaveBeenCalled();
+        error.mockRestore();
+    });
+
+    test('one connection cannot keep the database busy with sign-ins', async () => {
+        const find = jest.fn(async () => null);
+        await startServer({ accounts: { find }, eventBurst: 1000 });
+        const client = await open();
+        for (let i = 0; i < 50; i++) client.socket.emit('signIn', { session: `made-up-${i}` });
+        client.socket.emit('createGame', { playerName: 'P1' });
+        await waitFor(client, 'seatAssigned');
+        expect(find.mock.calls.length).toBeLessThanOrEqual(5);
+    });
+});
