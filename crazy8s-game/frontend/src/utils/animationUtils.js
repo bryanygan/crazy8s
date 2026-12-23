@@ -1,4 +1,8 @@
-import confetti from 'canvas-confetti';
+import { create } from 'canvas-confetti';
+
+// Its background worker is blocked by our security rules (public/_headers), and
+// then nothing would show at all
+const confetti = create(null, { useWorker: false, resize: true });
 
 // Confetti function for celebrations
 export const fireConfetti = () => {
