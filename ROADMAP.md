@@ -202,6 +202,8 @@ Use the **real table** and the **real rules** with scripted hands. About three m
 - [x] Deploy without ending games. The old server hands them to the new one, which is better than waiting for them to finish.
 - [x] Load-test staging. 500 games with 2,000 players: 95% of moves answered within 78 ms, nobody dropped. The limit is 500, with a "server is full" message.
 - [x] Set a Railway spending limit.
+- [x] Play against bots: 1 to 3 of them, easy, normal or hard.
+- [x] Pass the start round the table, so nobody always goes first.
 - [x] Page title, icon, link preview image and search description.
 - [x] Security review.
 - [ ] A playtest with 10-20 people who haven't seen the game.

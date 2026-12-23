@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 
 const KEY = 'crazy8s_settings';
-const DEFAULTS = { sort: 'suit', showPlayable: true, turnSeconds: 60, botSpeed: 'normal' };
+const DEFAULTS = { sort: 'suit', showPlayable: true, turnSeconds: 60, botSpeed: 'normal', bots: 3, skill: 'normal', soloSeconds: 0 };
 
 const load = () => {
   try {
@@ -16,8 +16,8 @@ export const useSettings = () => {
 
   const change = useCallback((changes) => {
     setSettings(old => {
-      const { sort, showPlayable, turnSeconds, botSpeed } = { ...old, ...changes };
-      const next = { sort, showPlayable, turnSeconds, botSpeed };
+      const all = { ...old, ...changes };
+      const next = Object.fromEntries(Object.keys(DEFAULTS).map(key => [key, all[key]]));
       try {
         localStorage.setItem(KEY, JSON.stringify(next));
       } catch (error) {

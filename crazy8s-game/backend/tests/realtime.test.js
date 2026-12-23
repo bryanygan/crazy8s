@@ -15,6 +15,7 @@ const startServer = async (options = {}) => {
         tickMs: 20,
         createCooldownMs: 0,
         showPlayMs: () => 0,
+        pickFirst: () => 0,
         ...options
     });
     await new Promise(resolve => server.listen(0, resolve));
@@ -540,6 +541,63 @@ describe('playing with strangers', () => {
         await until(() => me.state, 'practice');
         expect(me.state).toMatchObject({ gameState: 'playing', isPublic: false, turnSeconds: 0 });
         expect(me.state.players.map(p => p.isBot)).toEqual([false, true, true, true]);
+    });
+
+    describe('alone with bots', () => {
+        const solo = async (settings = {}) => {
+            const me = await open();
+            me.socket.emit('createGame', { playerName: 'Me', practice: true, timerSettings: { enableTimer: false }, ...settings });
+            await until(() => me.state, 'the game');
+            return me;
+        };
+
+        test('you choose how many there are and how good', async () => {
+            await startServer(quick);
+            const me = await solo({ bots: 2, skill: 'hard' });
+            expect(me.state).toMatchObject({ gameState: 'playing', solo: 'hard' });
+            expect(me.state.players).toHaveLength(3);
+            expect([...roomOf(me).seats.values()].filter(s => s.isBot).map(s => s.botSkill)).toEqual(['hard', 'hard']);
+            const odd = await solo({ bots: 99, skill: 'constructor' });
+            expect(odd.state.players).toHaveLength(4);
+            expect(odd.state.solo).toBe('normal');
+        });
+
+        test('once safe, you can skip to the next round', async () => {
+            await startServer({ ...quick, botMoveMs: { slow: [60000, 60000], normal: [60000, 60000], fast: [60000, 60000] } });
+            const me = await solo({ bots: 3 });
+            const game = gameOf(me);
+            me.socket.emit('skipAhead'); // still playing, so nothing happens
+            me.socket.emit('phrase', 0);
+            await waitFor(me, 'said');
+            expect(game.roundInProgress).toBe(true);
+            game.markPlayerSafe(game.getPlayerById(me.seat.playerId));
+            game.nextPlayer();
+            me.socket.emit('skipAhead');
+            await until(() => me.state.tournament.currentRound === 2, 'round 2');
+            expect(me.state.tournament.roundInProgress).toBe(false);
+            expect(me.state.players.filter(p => p.isEliminated)).toHaveLength(1);
+        });
+
+        test('once out, you can see who wins', async () => {
+            await startServer({ ...quick, botMoveMs: { slow: [60000, 60000], normal: [60000, 60000], fast: [60000, 60000] } });
+            const me = await solo({ bots: 3 });
+            const game = gameOf(me);
+            game.players.filter(p => p.isBot).forEach(p => game.markPlayerSafe(p));
+            me.socket.emit('skipAhead');
+            await until(() => me.state.gameState === 'finished', 'the end');
+            expect(me.state.players.find(p => p.id === me.state.tournament.winner.id).isBot).toBe(true);
+        });
+
+        test('nobody can skip a game with other people in it', async () => {
+            await startServer(quick);
+            const [a] = await started(3);
+            const game = gameOf(a);
+            game.markPlayerSafe(game.getPlayerById(a.seat.playerId));
+            a.socket.emit('skipAhead');
+            a.socket.emit('phrase', 0);
+            await waitFor(a, 'said');
+            expect(game.roundInProgress).toBe(true);
+        });
     });
 
     test('a full table starts at once', async () => {

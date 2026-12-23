@@ -15,6 +15,8 @@ Crazy 8's is a card game similar to Uno, played with a standard 52-card deck. Th
 ### Turn Order
 Play proceeds clockwise around the table, unless reversed by a Queen card.
 
+A random player starts the first round. After that the start passes to the next player still in the game, each round and in a rematch.
+
 ### Playing Cards
 On your turn, you must play a card that matches either:
 - **The suit** of the top card on the discard pile, OR
