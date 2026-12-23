@@ -15,12 +15,21 @@ const Dialog = ({ title, onClose, children }) => {
     return () => dialog.close();
   }, []);
 
+  // Browsers let a second Escape, or Android's back gesture, close a dialog
+  // whatever onCancel says
+  const onForcedClose = () => {
+    if (!ref.current || ref.current.open) return;
+    if (onClose) onClose();
+    else ref.current.showModal();
+  };
+
   return (
     <dialog
       ref={ref}
       className="dialog"
       aria-labelledby={titleId}
       onCancel={(e) => { e.preventDefault(); onClose?.(); }}
+      onClose={onForcedClose}
       onClick={(e) => { if (e.target === ref.current) onClose?.(); }}
     >
       <div className="dialog-body">
