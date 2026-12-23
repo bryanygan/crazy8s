@@ -30,7 +30,7 @@ const moveFocus = (e) => {
   if (card?.matches('button')) card.focus();
 };
 
-const Hand = ({ cards, selected, canPick, onPick }) => {
+const Hand = ({ cards, drawn, selected, canPick, onPick, children }) => {
   const [ref, { width, viewport }] = useSpace();
   const roomy = width >= 560;
   const base = roomy ? Math.min(136, viewport * 0.15) : Math.min(84, viewport * 0.115);
@@ -66,6 +66,7 @@ const Hand = ({ cards, selected, canPick, onPick }) => {
 
   return (
     <div className="hand" ref={ref} role="group" aria-label={`Your hand, ${cards.length} cards`}>
+      {children}
       <div className="hand-fan" style={{ height: fan.height, fontSize: fan.cardWidth }} onKeyDown={moveFocus}>
         {cards.map((card, i) => {
           const position = order(card);
@@ -77,6 +78,7 @@ const Hand = ({ cards, selected, canPick, onPick }) => {
               type="button"
               className="hand-card"
               data-card={card.id}
+              data-drawn={drawn.includes(card) || undefined}
               style={place(i, position >= 0)}
               data-dim={!canPick(card) || undefined}
               aria-pressed={position >= 0}

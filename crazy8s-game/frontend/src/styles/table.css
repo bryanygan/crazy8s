@@ -39,6 +39,30 @@
 .seat-name { max-width: 100%; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .seat-status { font-size: 15px; }
 
+/* A face-down card stays with the player who drew, even after the turn moves on. */
+.draw-cue {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 0;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 36px;
+  border: 2px solid white;
+  border-radius: 6px;
+  background: var(--ink);
+  color: white;
+  box-shadow: 0 2px 6px rgb(34 16 26 / .35);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+.hand .draw-cue { top: 4px; width: 34px; height: 42px; }
+.hand:has([aria-pressed=true]) .draw-cue { visibility: hidden; }
+
 /* Fixed heights, so that the table stays still whatever they say */
 .coach { display: grid; align-content: center; height: 104px; margin-top: 6px; padding: 6px 14px; border-radius: var(--round); background: #fff; color: var(--ink); outline: none; }
 .coach p { font-size: 17px; font-weight: 600; line-height: 1.3; text-align: center; text-wrap: balance; }
@@ -74,6 +98,33 @@
 .flight > span { border-radius: .12em; }
 .flight { position: fixed; z-index: 5; inset: 0; pointer-events: none; }
 .flight > span { position: absolute; }
+/* Keep the draw target still between plays. Leave room below it for the
+   last stack, in play order, until another card covers it. */
+.table[data-quick] .piles { translate: 0 -8cqh; font-size: min(27cqw, 48cqh, 150px); }
+.piles .played-stack {
+  position: absolute;
+  top: calc(100% + 2cqh);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  gap: 3px;
+  width: 100cqw;
+  justify-content: safe center;
+  height: 1.42em;
+  overflow-x: auto;
+  font-size: min(14cqh, 42px);
+}
+.played-stack .card-face { flex: 0 1 1em; min-width: .72em; border-radius: .15em; }
+.played-stack .card-corner { inset: 0; place-content: center; font-size: .6em; }
+.played-stack .card-pip { display: none; }
+@container (max-height: 200px) {
+  .piles .played-stack { font-size: min(16cqh, 20px); height: 1.2em; }
+  .played-stack .card-face { flex-basis: 2.1em; min-width: 1.8em; }
+  .played-stack .card-corner { grid-auto-flow: column; align-items: center; font-size: .85em; }
+  .played-stack .suit-mark { margin: 0; font-size: .95em; }
+}
+:root:has(.table[data-quick]), .table[data-quick] :is(.hand-card, .seat) { transition: none; }
+.table[data-quick] :is(.pick-number, .pick-top, .trail li) { animation: none; }
 /* Beside the cards, so nothing moves when it comes and goes */
 .piles .seconds { position: absolute; top: 50%; left: 100%; width: auto; min-width: 1.7em; height: auto; margin-left: .3em; font-size: .36em; font-weight: 800; line-height: 1.4; text-align: center; font-variant-numeric: tabular-nums; transform: translateY(-50%); }
 .seconds[data-low] { border-radius: 999px; background: #fff; color: var(--ink); }
@@ -81,11 +132,12 @@
 /* One line, always, so the table never shifts. The longest hint fits at any width. */
 .hint { overflow: hidden; margin: 6px 0 0; font-size: min(22px, 5.6vw); font-weight: 800; line-height: 26px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 
-.hand { min-width: 0; padding-top: 50px; }
+.hand { position: relative; min-width: 0; padding-top: 50px; }
 .hand-fan { position: relative; }
 .hand-card { position: absolute; top: 0; left: 0; padding: 0; border: 0; border-radius: .12em; background: none; font-size: 1em; transition: transform var(--quick); }
 .hand-card .card-face { box-shadow: -1px 0 0 rgb(34 16 26 / .22), 0 2px 5px rgb(34 16 26 / .25); }
 .hand-card[data-dim] .card-face { background: color-mix(in srgb, var(--room) 28%, #fff); }
+.hand-card[data-drawn] .card-corner { background: #ffe58d; box-shadow: 0 0 0 .1em #ffe58d; border-radius: .12em; }
 .hand-card:focus-visible { z-index: 1; }
 .pick-number, .pick-top { position: absolute; z-index: 2; top: 0; left: 0; pointer-events: none; animation: appear var(--quick) backwards 60ms; }
 @keyframes appear { from { opacity: 0; } }
@@ -122,6 +174,7 @@
   .seat { grid-area: top; place-self: center; min-width: 150px; font-size: 22px; }
   .seat-status { font-size: 18px; }
   .seat-backs { height: 48px; padding-right: 20px; }
+  .seat .draw-cue { top: 4px; width: 40px; height: 52px; font-size: 20px; }
   .seat-backs i { width: 34px; margin-right: -20px; border-radius: 6px; }
   .seats:not([data-count='1']) .seat:first-child { grid-area: left; }
   .seats:not([data-count='1']) .seat:last-child { grid-area: right; }
@@ -156,6 +209,8 @@
   .table-bar { grid-area: bar; min-height: 40px; }
   .seats { grid-area: seats; }
   .seat-backs { display: none; }
+  .seat .draw-cue { top: auto; bottom: 0; width: 44px; height: 25px; }
+  .seat:has(.draw-cue) .seat-status { opacity: 0; }
   .trail { grid-area: trail; }
   .tip { inset: 0 0 auto; }
   .coach { grid-area: 3 / 1 / 5 / 2; height: auto; }

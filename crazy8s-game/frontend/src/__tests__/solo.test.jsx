@@ -27,12 +27,23 @@ test('choices are remembered, and old saved settings get sensible ones', () => {
     const [settings, change] = useSettings();
     return <SoloSetup settings={settings} onSettings={change} onStart={vi.fn()} onClose={vi.fn()} />;
   };
-  render(<Setup />);
+  const { unmount } = render(<Setup />);
   expect(screen.getByRole('button', { name: '3' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Smooth' })).toHaveAttribute('aria-pressed', 'true');
+  click('Quick');
   click('1');
   click('Hard');
   expect(screen.getByText(/They can’t see your cards/)).toBeInTheDocument();
-  expect(JSON.parse(localStorage.getItem('crazy8s_settings'))).toEqual({ sort: 'rank', showPlayable: true, turnSeconds: 30, botSpeed: 'normal', bots: 1, skill: 'hard', soloSeconds: 0 });
+  expect(JSON.parse(localStorage.getItem('crazy8s_settings'))).toEqual({ sort: 'rank', showPlayable: true, quickCards: true, turnSeconds: 30, botSpeed: 'normal', bots: 1, skill: 'hard', soloSeconds: 0 });
+  const InGame = () => {
+    const [settings, change] = useSettings();
+    return <Menu game={game()} settings={settings} onSettings={change} onClose={vi.fn()} />;
+  };
+  unmount();
+  render(<InGame />);
+  expect(screen.getByRole('button', { name: 'Quick' })).toHaveAttribute('aria-pressed', 'true');
+  click('Smooth');
+  expect(JSON.parse(localStorage.getItem('crazy8s_settings')).quickCards).toBe(false);
 });
 
 test('a finished game can be played again at once', () => {

@@ -5,6 +5,20 @@ import Rules from './Rules';
 
 export const TURN_LIMITS = [[30, '30 sec'], [60, '1 min'], [120, '2 min'], [0, 'None']];
 
+export const CardMotion = ({ settings, onSettings }) => settings.reducedMotion ? (
+  <p className="menu-note">Cards appear instantly because your device has reduced motion on.</p>
+) : (
+  <>
+    <Choice
+      label="Card animations"
+      value={settings.quickCards ?? false}
+      options={[[false, 'Smooth'], [true, 'Quick']]}
+      onChange={(quickCards) => onSettings({ quickCards })}
+    />
+    <p className="menu-note">Quick skips the animation and shows stacked cards side by side.</p>
+  </>
+);
+
 const Menu = ({ game, isHost, settings, onSettings, onSolo, onLeave, onClose }) => {
   const [leaving, setLeaving] = useState(false);
   const [reading, setReading] = useState(false);
@@ -33,6 +47,7 @@ const Menu = ({ game, isHost, settings, onSettings, onSolo, onLeave, onClose }) 
         options={[[true, 'On'], [false, 'Off']]}
         onChange={(showPlayable) => onSettings({ showPlayable })}
       />
+      <CardMotion settings={settings} onSettings={onSettings} />
       {isHost && (
         <Choice
           label={game.solo ? 'Time per turn' : 'Time per turn, for everyone'}

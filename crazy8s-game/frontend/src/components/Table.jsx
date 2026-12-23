@@ -3,6 +3,7 @@ import { CardFace } from './Card';
 import Chat from './Chat';
 import Coach from './Coach';
 import Dialog, { TurnNote } from './Dialog';
+import DrawCue, { useRecentDraw } from './DrawCue';
 import Flight from './Flight';
 import Hand from './Hand';
 import Menu from './Menu';
@@ -52,7 +53,25 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
   const myself = game.players.find(p => p.id === me);
   const between = game.gameState === 'playing' && !game.tournament.roundInProgress;
   const lastMove = game.trail?.at(-1)?.id;
-  const { flying, land, top, suit, trail } = useLanding(game);
+  const { quickCards } = settings;
+  const { flying, afterDraw, land, top, suit, trail } = useLanding(game, quickCards);
+  // Give the last play a moment before a dialog covers the pile. Rejoining
+  // a finished round goes straight to the result.
+  const ended = between || game.gameState === 'finished';
+  const [showResult, setShowResult] = useState(ended);
+  useEffect(() => {
+    if (!ended || !quickCards) {
+      setShowResult(ended);
+      return;
+    }
+    const timer = setTimeout(() => setShowResult(true), 650);
+    return () => clearTimeout(timer);
+  }, [ended, quickCards]);
+  const stack = quickCards && trail.findLast(move => move.type === 'played')?.cards;
+  const myDraw = useRecentDraw(trail, me);
+  // The server appends drawn cards before we sort them for display.
+  const drawn = myDraw && !game.trail.some(move => move.playerId === me && move.id > myDraw.id)
+    ? hand.slice(-myDraw.count) : [];
   useRoomColour(suit);
   const tableRef = useRef(null);
   const launchedRef = useRef(null); // where my last cards left my hand
@@ -91,7 +110,7 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
   };
 
   const play = (declaredSuit) => {
-    launchedRef.current = selected.map(({ id, rank, suit: s }) => {
+    launchedRef.current = quickCards ? null : selected.map(({ id, rank, suit: s }) => {
       const card = tableRef.current.querySelector(`[data-card="${CSS.escape(id)}"]`);
       const box = card.getBoundingClientRect();
       const topCard = tableRef.current.querySelector('.top-card');
@@ -135,7 +154,7 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
 
   return (
     <TurnNote.Provider value={turnNote}>
-    <main className="table" ref={tableRef} data-my-turn={myTurn || undefined} data-coach={coach ? true : undefined}>
+    <main className="table" ref={tableRef} data-quick={quickCards || undefined} data-my-turn={myTurn || undefined} data-coach={coach ? true : undefined}>
       <header className="table-bar">
         <span>{coach?.label ?? `Round ${game.roundNumber}`}</span>
         {saidBy(me) && <span className="said" role="status"><span className="sr-only">You said </span>{saidBy(me)}</span>}
@@ -146,7 +165,9 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
       </header>
 
       <ul className="seats" data-count={game.players.length - 1} aria-label="Other players">
-        {othersInOrder(game.players, me).map(p => <Seat key={p.id} player={p} said={saidBy(p.id)} isTurn={p.id === game.currentPlayerId} />)}
+        {othersInOrder(game.players, me).map(p => (
+          <Seat key={p.id} player={p} said={saidBy(p.id)} isTurn={p.id === game.currentPlayerId} trail={trail} quickCards={quickCards} />
+        ))}
       </ul>
 
       {coach ? <Coach title={coach.title} say={problem || coach.say} /> : (
@@ -164,6 +185,11 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
           <span className="top-card" role="img" aria-label={`Top card, ${cardName(top)}. Suit in play, ${suit.toLowerCase()}`}>
             <CardFace card={top} />
           </span>
+          {stack?.length > 1 && (
+            <span className="played-stack" role="img" aria-label={`Cards played in order, ${stack.map(cardName).join(', ')}`}>
+              {stack.map((card, i) => <CardFace key={i} card={card} />)}
+            </span>
+          )}
           {clock?.timeLeft != null && <p className="seconds" data-low={clock.isWarning || undefined}>{clock.timeLeft}<span className="sr-only"> seconds left</span></p>}
         </div>
       </div>
@@ -172,10 +198,13 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
 
       <Hand
         cards={sortHand(hand, settings.sort)}
+        drawn={drawn}
         selected={selected}
         canPick={(card) => !settings.showPlayable || !myTurn || flying || isPlayable(card, selected, game)}
         onPick={pick}
-      />
+      >
+        <DrawCue draw={drawn.length ? myDraw : null} quickCards={quickCards} />
+      </Hand>
 
       {coach?.next ? (
         <div className="actions actions-one">
@@ -204,10 +233,10 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
       )}
 
 
-      {flying && <Flight key={flying.id} move={flying} from={from} onLand={land} />}
+      {flying && <Flight key={flying.id} move={flying} from={from} afterDraw={afterDraw} onLand={land} />}
 
-      {between && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} onSoloAgain={onSoloAgain} onSkip={skipAhead} />}
-      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} onSolo={onSolo} onSoloAgain={onSoloAgain} result={state.result} signedIn={signedIn} keptClaim={keptClaim} onAccount={onAccount} />}
+      {between && showResult && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} onSoloAgain={onSoloAgain} onSkip={skipAhead} />}
+      {game.gameState === 'finished' && showResult && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} onSolo={onSolo} onSoloAgain={onSoloAgain} result={state.result} signedIn={signedIn} keptClaim={keptClaim} onAccount={onAccount} />}
       {isIdle && !myself?.isEliminated && !myself?.isSafe && !between && game.gameState === 'playing' && (
         <Dialog title="Still there?">
           <p>You missed a couple of turns, so a bot is playing for you.</p>

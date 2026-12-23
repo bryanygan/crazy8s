@@ -21,7 +21,7 @@ const centreOf = (element) => {
 // The cards of one move on their way from a player to the pile. A stack fans
 // out first, so each card can be seen, then drops in the order it was played.
 // Every card ends exactly as the pile will show it.
-const Flight = ({ move, from, onLand }) => {
+const Flight = ({ move, from, afterDraw, onLand }) => {
   const ref = useRef(null);
   const { cards } = move;
 
@@ -37,8 +37,10 @@ const Flight = ({ move, from, onLand }) => {
     const start = centreOf(seat || table.querySelector('.hand'));
     const count = cards.length;
     const step = count > 1 ? Math.min(width * 0.66, (window.innerWidth - 32 - width) / (count - 1)) : 0;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const stackAt = FLY + (count - 1) * STAGGER + LOOK;
+    // Share the first flight with the incoming card, keeping the same landing time.
+    const delay = afterDraw ? 300 : 0;
+    const travel = FLY - delay;
 
     const flights = [...ref.current.children].flatMap((card, i) => {
       card.style.cssText = `width:${width}px;height:${height}px;font-size:${getComputedStyle(pile).fontSize};left:${goal.x - width / 2}px;top:${goal.y - height / 2}px`;
@@ -49,13 +51,9 @@ const Flight = ({ move, from, onLand }) => {
       const landed = at(0, 0, 0);
       const fanned = at(middle.x + place * step - goal.x, middle.y - goal.y + Math.abs(place) * 5, place * 4);
 
-      if (still) {
-        const spot = count > 1 ? fanned : landed;
-        return card.animate([spot, spot], { duration: count > 1 ? stackAt : 1, fill: 'both' });
-      }
       // Moving and rising are separate, so neither interrupts the other
       if (count === 1) {
-        const timing = { duration: FLY, fill: 'both' };
+        const timing = { delay, duration: travel, fill: 'both' };
         return [
           card.animate([{ ...home, easing: 'cubic-bezier(.35, .1, .15, 1)' }, landed], timing),
           card.animate([
@@ -65,11 +63,11 @@ const Flight = ({ move, from, onLand }) => {
           ], timing)
         ];
       }
-      const leaves = i * STAGGER;
+      const leaves = delay + i * STAGGER;
       const drops = stackAt + i * BETWEEN_DROPS;
       const duration = drops + DROP - leaves;
       const timing = { delay: leaves, duration, fill: 'both' };
-      const arrive = FLY / duration;
+      const arrive = travel / duration;
       const drop = (drops - leaves) / duration;
       return [
         card.animate([{ ...home, easing: LEAVE }, { ...fanned, offset: arrive }, { ...fanned, offset: drop, easing: SETTLE }, landed], timing),
@@ -83,6 +81,7 @@ const Flight = ({ move, from, onLand }) => {
       ];
     });
 
+    if (delay) flights.push(ref.current.animate([{ opacity: 0 }, { opacity: 0 }], delay));
     let cancelled = false;
     Promise.all(flights.map(flight => flight.finished)).then(() => !cancelled && onLand(), () => {});
     return () => {

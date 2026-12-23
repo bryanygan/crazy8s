@@ -359,7 +359,9 @@ const attachGameServer = (io, options = {}) => {
         const inRound = room.game.playersInRound();
         const watching = !people.some(seat => inRound.some(p => p.id === seat.playerId));
         const [least, most] = config.botMoveMs[speeds[Math.min(2, slowest + (watching ? 1 : 0))]];
-        return crypto.randomInt(least, most + 1) + watchMs(room);
+        // Keep the pause if anyone is watching cards fly, including spectators.
+        const pause = people.every(seat => seat.socket.data.quickCards) ? 0 : watchMs(room);
+        return crypto.randomInt(least, most + 1) + pause;
     };
 
     const resetTurn = (room) => {
@@ -774,6 +776,7 @@ const attachGameServer = (io, options = {}) => {
 
         onSeated('botSpeed', (seat, room, data) => {
             if (typeof data.speed === 'string' && Object.hasOwn(config.botMoveMs, data.speed)) seat.botSpeed = data.speed;
+            if (typeof data.quickCards === 'boolean') socket.data.quickCards = data.quickCards;
         });
 
         // Somebody the bot was covering for is at the table again

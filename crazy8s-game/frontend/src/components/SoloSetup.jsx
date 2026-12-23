@@ -1,6 +1,6 @@
 import Choice from './Choice';
 import Dialog from './Dialog';
-import { TURN_LIMITS } from './Menu';
+import { CardMotion, TURN_LIMITS } from './Menu';
 
 const SKILLS = [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']];
 const ABOUT = {
@@ -16,6 +16,7 @@ const SoloSetup = ({ settings, onSettings, onStart, onClose, playing }) => (
     <Choice label="How good they are" value={settings.skill} options={SKILLS} onChange={(skill) => onSettings({ skill })} />
     <p className="menu-note">{ABOUT[settings.skill]}</p>
     <Choice label="How fast they play" value={settings.botSpeed} options={[['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]} onChange={(botSpeed) => onSettings({ botSpeed })} />
+    <CardMotion settings={settings} onSettings={onSettings} />
     <Choice label="Your time per turn" value={settings.soloSeconds} options={TURN_LIMITS} onChange={(soloSeconds) => onSettings({ soloSeconds })} />
     <button type="button" className="button" onClick={onStart}>Deal the cards</button>
     <button type="button" className="button button-quiet" onClick={onClose}>{playing ? 'Back to the game' : 'Not now'}</button>

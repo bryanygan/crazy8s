@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const KEY = 'crazy8s_settings';
-const DEFAULTS = { sort: 'suit', showPlayable: true, turnSeconds: 60, botSpeed: 'normal', bots: 3, skill: 'normal', soloSeconds: 0 };
+const DEFAULTS = { sort: 'suit', showPlayable: true, quickCards: false, turnSeconds: 60, botSpeed: 'normal', bots: 3, skill: 'normal', soloSeconds: 0 };
 
 const load = () => {
   try {
@@ -13,6 +13,14 @@ const load = () => {
 
 export const useSettings = () => {
   const [settings, setSettings] = useState(load);
+  const [motion] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)'));
+  const [reducedMotion, setReducedMotion] = useState(motion?.matches);
+
+  useEffect(() => {
+    const update = () => setReducedMotion(motion.matches);
+    motion?.addEventListener('change', update);
+    return () => motion?.removeEventListener('change', update);
+  }, [motion]);
 
   const change = useCallback((changes) => {
     setSettings(old => {
@@ -27,7 +35,8 @@ export const useSettings = () => {
     });
   }, []);
 
-  return [settings, change];
+  // Keep the player's choice for when the device allows motion again.
+  return [reducedMotion ? { ...settings, quickCards: true, reducedMotion } : settings, change];
 };
 
 // What the server expects. 0 seconds means no limit.
