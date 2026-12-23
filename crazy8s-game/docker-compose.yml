@@ -2,8 +2,9 @@
 #
 #   docker compose up --build
 #
-# To try accounts too. Sign-in codes appear in the backend's log:
-#   ACCOUNTS_ENABLED=true docker compose --profile accounts up --build
+# To try accounts too, set EMAIL_TO_LOG=true and ALLOW_EMAIL_TO_LOG=true so
+# sign-in codes appear in the backend's log (never do this on a live server):
+#   ACCOUNTS_ENABLED=true EMAIL_TO_LOG=true ALLOW_EMAIL_TO_LOG=true docker compose --profile accounts up --build
 
 services:
   backend:
@@ -11,12 +12,13 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     environment:
       CORS_ORIGIN: http://localhost
       ACCOUNTS_ENABLED: ${ACCOUNTS_ENABLED:-false}
       MONGODB_URI: mongodb://mongo:27017/crazy8s
-      EMAIL_TO_LOG: "true"
+      EMAIL_TO_LOG: ${EMAIL_TO_LOG:-false}
+      ALLOW_EMAIL_TO_LOG: ${ALLOW_EMAIL_TO_LOG:-false}
     restart: unless-stopped
 
   frontend:

@@ -900,4 +900,42 @@ describe('nonsense from a browser', () => {
         await waitFor(client, 'seatAssigned');
         expect(find.mock.calls.length).toBeLessThanOrEqual(5);
     });
+
+    test('reconnecting from the same network cannot reset signIn or wrong-code limits', async () => {
+        const find = jest.fn(async () => null);
+        await startServer({ accounts: { find }, addressOf: () => '203.0.113.10', eventBurst: 1000 });
+        for (let i = 0; i < 8; i++) {
+            const client = await open();
+            client.socket.emit('signIn', { session: `tok-${i}` });
+            client.socket.emit('createGame', { playerName: 'P1' });
+            await waitFor(client, 'seatAssigned');
+            client.socket.disconnect();
+        }
+        expect(find.mock.calls.length).toBe(5);
+
+        const errors = [];
+        for (let i = 0; i < 12; i++) {
+            const client = await open();
+            errors.push(await refused(client, 'joinGame', { playerName: 'G', gameId: `ZZZ${i}` }));
+            client.socket.disconnect();
+        }
+        expect(errors.at(-1)).toMatch(/Too many wrong codes/);
+    });
+
+    test('signing out before an async signIn resolves does not re-attach the account', async () => {
+        let release;
+        const accounts = {
+            find: () => new Promise(resolve => { release = () => resolve({ _id: 'acct-1' }); })
+        };
+        await startServer({ accounts });
+        const client = await open();
+        client.socket.emit('createGame', { playerName: 'P1' });
+        await waitFor(client, 'seatAssigned');
+        client.socket.emit('signIn', { session: 'slow' });
+        await until(() => typeof release === 'function', 'signIn lookup started');
+        client.socket.emit('signOut', {});
+        release();
+        await new Promise(resolve => setTimeout(resolve, 40));
+        expect(roomOf(client).seats.get(client.seat.playerId).accountId).toBeNull();
+    });
 });

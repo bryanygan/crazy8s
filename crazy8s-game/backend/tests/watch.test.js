@@ -79,6 +79,6 @@ test('one home counts once, however its IPv6 address is written', () => {
     expect(networkOf('2001:db8:1:2::9')).toBe('2001:db8:1:2');
     expect(networkOf('2001:db8::1')).toBe(networkOf('2001:db8::2'));
     expect(networkOf('2001:db8::1')).not.toBe(networkOf('2001:db8:1::1'));
-    expect(networkOf('::ffff:9.9.9.9')).toBe('::ffff:9.9.9.9');
+    expect(networkOf('::ffff:9.9.9.9')).toBe('9.9.9.9');
     expect(networkOf(undefined)).toBe(null);
 });

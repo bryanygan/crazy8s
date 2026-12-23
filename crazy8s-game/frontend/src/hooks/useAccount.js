@@ -49,7 +49,9 @@ export const useAccount = ({ available, send }) => {
     if (available) refresh();
   }, [available, refresh]);
 
-  const askForCode = useCallback(async (email) => (await call('POST', '/code', { email })).request, []);
+  const askForCode = useCallback(async (email, turnstileToken) => (
+    await call('POST', '/code', turnstileToken ? { email, turnstileToken } : { email })
+  ).request, []);
 
   const signIn = useCallback(async (request, code) => {
     const lastGame = claim.get();

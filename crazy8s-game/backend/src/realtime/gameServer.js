@@ -1,5 +1,4 @@
 const crypto = require('crypto');
-const v8 = require('v8');
 const Game = require('../models/game');
 const logger = require('../utils/logger');
 const { playTurn, forfeitTurn } = require('./autoPlayer');
@@ -51,8 +50,30 @@ const attachGameServer = (io, options = {}) => {
     const seatsByToken = new Map(); // token -> seat
     const leavers = new Leavers();
     const connections = new Map(); // network -> open connections
+    const networkLimits = new Map(); // `${kind}:${address}` -> { limiter, touchedAt }
     const saving = new Set(); // results on their way to the database
     let stopping = false;
+
+    // Network-scoped rate limiter so reconnecting sockets cannot reset limits.
+    // Falls back to a per-socket limiter when address is null (local dev / tests).
+    const networkLimiter = (kind, address, burst, perSecond) => {
+        if (!address) return new RateLimiter(burst, perSecond);
+        const now = Date.now();
+        if (networkLimits.size > 5000) {
+            for (const [key, entry] of networkLimits) {
+                if (now - entry.touchedAt > 15 * 60 * 1000) networkLimits.delete(key);
+            }
+        }
+        const key = `${kind}:${address}`;
+        let entry = networkLimits.get(key);
+        if (!entry) {
+            entry = { limiter: new RateLimiter(burst, perSecond), touchedAt: now };
+            networkLimits.set(key, entry);
+        } else {
+            entry.touchedAt = now;
+        }
+        return entry.limiter;
+    };
 
     // --- Rooms and seats ---
 
@@ -490,7 +511,7 @@ const attachGameServer = (io, options = {}) => {
 
     // --- Moving to another server ---
 
-    const packRoom = (room) => v8.serialize({
+    const packRoom = (room) => Buffer.from(JSON.stringify({
         game: room.game.toData(),
         isPublic: room.isPublic,
         solo: room.solo,
@@ -501,11 +522,11 @@ const attachGameServer = (io, options = {}) => {
         seats: [...room.seats.values()].map(({ playerId, token, left, isBot, botSpeed, botSkill, misses, guest, wasPerson, accountId, result }) => (
             { playerId, token, left, isBot, botSpeed, botSkill, misses, guest, wasPerson, accountId: accountId && String(accountId), result }
         ))
-    });
+    }), 'utf8');
 
     // Paused, like any game with nobody connected, until the first player is back
     const unpackRoom = (data) => {
-        const { game: gameData, seats, isPublic, ...rest } = v8.deserialize(data);
+        const { game: gameData, seats, isPublic, ...rest } = JSON.parse(Buffer.from(data).toString('utf8'));
         const game = Game.fromData(gameData);
         const room = createRoom(game, { isPublic });
         const now = Date.now();
@@ -546,11 +567,13 @@ const attachGameServer = (io, options = {}) => {
 
         const events = new RateLimiter(config.eventBurst, config.eventsPerSecond);
         const chats = new RateLimiter(5, 0.5);
-        const wrongCodes = new RateLimiter(10, 0.1); // too slow to guess your way into a private room
-        const reports = new RateLimiter(5, 0.02);
-        const signIns = new RateLimiter(5, 0.1); // each one asks the database
+        const wrongCodes = networkLimiter('wrongCodes', address, 10, 0.1); // too slow to guess your way into a private room
+        const reports = networkLimiter('reports', address, 5, 0.02);
+        const signIns = networkLimiter('signIns', address, 5, 0.1); // each one asks the database
+        const unknownRejoins = networkLimiter('rejoin', address, 10, 0.2); // limits handover DB waits on invalid tokens
         let ignored = 0;
-        const creations = new RateLimiter(3, 1000 / Math.max(1, config.createCooldownMs)); // enough to change your mind
+        let authSeq = 0;
+        const creations = networkLimiter('creations', address, 3, 1000 / Math.max(1, config.createCooldownMs)); // enough to change your mind
         const fail = (message) => socket.emit('error', message);
 
         const on = (event, handler) => {
@@ -625,8 +648,10 @@ const attachGameServer = (io, options = {}) => {
         // Playing never waits for this: a seat taken meanwhile gets the account too
         on('signIn', async (data) => {
             if (!config.accounts || !signIns.allow()) return;
+            const seq = ++authSeq;
             try {
                 const account = await config.accounts.find(data.session);
+                if (seq !== authSeq || !socket.connected) return;
                 socket.data.accountId = account?._id ?? null;
                 if (account && socket.data.seat) socket.data.seat.accountId = account._id;
             } catch (error) {
@@ -635,6 +660,7 @@ const attachGameServer = (io, options = {}) => {
         });
 
         on('signOut', () => {
+            authSeq++;
             socket.data.accountId = null;
             if (socket.data.seat) socket.data.seat.accountId = null;
         });
@@ -691,6 +717,7 @@ const attachGameServer = (io, options = {}) => {
         on('rejoin', async (data) => {
             const find = () => (typeof data.token === 'string' ? seatsByToken.get(data.token) : null);
             if (config.handover && !find()) {
+                if (!unknownRejoins.allow()) return socket.emit('rejoinFailed', { reason: 'gone' });
                 await config.handover.waitFor(find);
                 if (!socket.connected || stopping) return;
             }
@@ -841,21 +868,45 @@ const attachGameServer = (io, options = {}) => {
 
         // Alone with bots and out of cards or out of the game: no need to watch.
         // Plays on to the next round this player is in, or to the end.
+        // Yields to the event loop between small batches so one game cannot stall the server.
         onSeated('skipAhead', (seat, room) => {
             const { game } = room;
             const { isSafe, isEliminated } = player(seat);
             if (!room.solo || game.gameState !== 'playing' || !(isEliminated || (isSafe && game.roundInProgress))) return;
+            if (room.skipping) return;
+            room.skipping = true;
             const until = Date.now() + SKIP_MS;
-            while (Date.now() < until && game.gameState === 'playing') {
-                if (!game.roundInProgress) {
-                    if (!isEliminated) break;
-                    game.startNextRound();
-                    room.trail = [];
+            const step = () => {
+                try {
+                    if (stopping || !rooms.has(game.id)) {
+                        room.skipping = false;
+                        return;
+                    }
+                    let turns = 0;
+                    while (turns < 5 && Date.now() < until && game.gameState === 'playing') {
+                        if (!game.roundInProgress) {
+                            if (!isEliminated) break;
+                            game.startNextRound();
+                            room.trail = [];
+                        }
+                        const current = game.getCurrentPlayer();
+                        if (!current) break;
+                        playTurn(game, current.id, room.seats.get(current.id).botSkill);
+                        turns++;
+                    }
+                    const keepGoing = turns === 5 && Date.now() < until && game.gameState === 'playing' && (game.roundInProgress || isEliminated);
+                    if (keepGoing) {
+                        setImmediate(step);
+                    } else {
+                        room.skipping = false;
+                        afterMove(room, { played: true });
+                    }
+                } catch (error) {
+                    room.skipping = false;
+                    logger.error(`Error skipping ahead in ${game.id}:`, error);
                 }
-                const { id } = game.getCurrentPlayer();
-                playTurn(game, id, room.seats.get(id).botSkill);
-            }
-            afterMove(room, { played: true });
+            };
+            step();
         });
 
         onSeated('votePlayAgain', (seat, room) => {
