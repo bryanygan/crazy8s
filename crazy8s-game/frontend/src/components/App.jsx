@@ -53,7 +53,7 @@ const App = () => {
       />
     );
   } else if (!connected || rejoining) {
-    screen = <Connecting hasSeat={Boolean(game || rejoining)} onRetry={state.retry} onLearn={game ? null : () => setLearning(true)} />;
+    screen = <Connecting hasSeat={Boolean(game || rejoining)} connected={connected} onRetry={state.retry} onLearn={game ? null : () => setLearning(true)} />;
   } else if (!game) {
     screen = <Home send={send} turnSeconds={settings.turnSeconds} playNow={playNow} onLearn={() => setLearning(true)} key={account.account?.email} signedIn={Boolean(account.account)} onAccount={openAccount} />;
   } else if (inRoom && game.isPublic) {

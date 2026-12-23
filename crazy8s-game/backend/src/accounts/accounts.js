@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { ObjectId } = require('mongodb');
 const { cleanName } = require('../realtime/input');
 const { isDecent } = require('../realtime/strangers');
 
@@ -171,7 +172,9 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
         return modifiedCount === 1;
     };
 
-    return { requestCode, signIn, find, describe, signOut, remove, prepareResults };
+    const idFrom = (text) => new ObjectId(text);
+
+    return { idFrom, requestCode, signIn, find, describe, signOut, remove, prepareResults };
 };
 
 module.exports = { createAccounts, Refused };
