@@ -541,6 +541,7 @@ const attachGameServer = (io, options = {}) => {
         const chats = new RateLimiter(5, 0.5);
         const wrongCodes = new RateLimiter(10, 0.1); // too slow to guess your way into a private room
         const reports = new RateLimiter(5, 0.02);
+        const signIns = new RateLimiter(5, 0.1); // each one asks the database
         let ignored = 0;
         const creations = new RateLimiter(3, 1000 / Math.max(1, config.createCooldownMs)); // enough to change your mind
         const fail = (message) => socket.emit('error', message);
@@ -616,7 +617,7 @@ const attachGameServer = (io, options = {}) => {
 
         // Playing never waits for this: a seat taken meanwhile gets the account too
         on('signIn', async (data) => {
-            if (!config.accounts) return;
+            if (!config.accounts || !signIns.allow()) return;
             try {
                 const account = await config.accounts.find(data.session);
                 socket.data.accountId = account?._id ?? null;
@@ -763,7 +764,7 @@ const attachGameServer = (io, options = {}) => {
         });
 
         onSeated('botSpeed', (seat, room, data) => {
-            if (Object.hasOwn(config.botMoveMs, data.speed)) seat.botSpeed = data.speed;
+            if (typeof data.speed === 'string' && Object.hasOwn(config.botMoveMs, data.speed)) seat.botSpeed = data.speed;
         });
 
         // Somebody the bot was covering for is at the table again

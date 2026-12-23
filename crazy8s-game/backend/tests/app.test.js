@@ -4,8 +4,11 @@ const load = (env) => {
     let app;
     const before = { ...process.env };
     Object.assign(process.env, env);
-    jest.isolateModules(() => { ({ app } = require('../src/app')); });
-    process.env = before;
+    try {
+        jest.isolateModules(() => { ({ app } = require('../src/app')); });
+    } finally {
+        process.env = before;
+    }
     return app;
 };
 
@@ -41,4 +44,15 @@ test('a wildcard origin allows subdomains and nothing else', () => {
 test('accounts refuse to start half configured', () => {
     expect(() => load({ ACCOUNTS_ENABLED: 'true', MONGODB_URI: '' })).toThrow(/MONGODB_URI/);
     expect(() => load({ ACCOUNTS_ENABLED: 'true', MONGODB_URI: 'mongodb://127.0.0.1:1/x', RESEND_API_KEY: '', EMAIL_TO_LOG: '' })).toThrow(/RESEND_API_KEY/);
+});
+
+test('a broken request is refused without raising an alarm', async () => {
+    let app;
+    let error;
+    jest.isolateModules(() => {
+        error = jest.spyOn(require('../src/utils/logger'), 'error').mockImplementation(() => {});
+        ({ app } = require('../src/app'));
+    });
+    await request(app).post('/api/problem').set('Content-Type', 'application/json').send('{broken').expect(400);
+    expect(error).not.toHaveBeenCalled();
 });

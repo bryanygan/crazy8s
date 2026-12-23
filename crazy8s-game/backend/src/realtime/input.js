@@ -15,8 +15,7 @@ const cleanName = (value) => cleanText(value, MAX_NAME);
 const cleanChat = (value) => cleanText(value, MAX_CHAT);
 
 const clamp = (value, min, max, fallback) => {
-    const number = Number(value);
-    return Number.isFinite(number) ? Math.min(max, Math.max(min, Math.round(number))) : fallback;
+    return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
 };
 
 const cleanCode = (value) => cleanText(value, 20).toUpperCase();
