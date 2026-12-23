@@ -8,7 +8,8 @@ const INDEXES = {
     accounts: [[{ email: 1 }, { unique: true }]],
     codes: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ email: 1, sentAt: 1 }]],
     sessions: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ accountId: 1 }]],
-    results: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ accountId: 1, finishedAt: 1 }]]
+    results: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ accountId: 1, finishedAt: 1 }]],
+    handover: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }]]
 };
 
 // Games never wait for this. If the database is away, only accounts stop

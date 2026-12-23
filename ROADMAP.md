@@ -197,20 +197,21 @@ Use the **real table** and the **real rules** with scripted hands. About three m
 ### Phase 6: Open the doors
 
 - [x] Write a privacy policy (`/privacy`). Accounts are for people aged 16 or over.
-- [ ] Terms, and a mailbox behind privacy@crazy8s.me.
-- [ ] Error reporting, uptime alerts, and counts of games started, finished and abandoned.
-- [ ] Stop new games before a deploy and let running ones finish.
-- [ ] Load-test staging, record how many games one server handles, and set a limit with a friendly "server is full" message.
+- [x] Terms (`/terms`), and a mailbox behind privacy@crazy8s.me.
+- [x] Error reporting, uptime alerts, and counts of games started, finished and abandoned. Problems and a weekly summary arrive by email.
+- [x] Deploy without ending games. The old server hands them to the new one, which is better than waiting for them to finish.
+- [x] Load-test staging. 500 games with 2,000 players: 95% of moves answered within 78 ms, nobody dropped. The limit is 500, with a "server is full" message.
 - [ ] Set a Railway spending limit.
-- [ ] Page title, icon, link preview image and search description.
-- [ ] Security review, then a playtest with 10-20 people who haven't seen the game.
+- [x] Page title, icon, link preview image and search description.
+- [x] Security review.
+- [ ] A playtest with 10-20 people who haven't seen the game.
 - [ ] Soft launch to one small community, fix what breaks, then announce widely.
 
 **Done when:** a week of soft launch passes with no frozen games, lost seats or lost accounts.
 
 ## After launch
 
-Leaderboards, friends, scheduled tournaments, games that survive restarts, more than one server, and more than 4 players.
+Leaderboards, friends, scheduled tournaments, more than one server, and more than 4 players.
 
 ## If you need to launch sooner
 

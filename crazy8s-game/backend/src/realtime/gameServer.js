@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const v8 = require('v8');
 const Game = require('../models/game');
 const logger = require('../utils/logger');
 const { playTurn, forfeitTurn } = require('./autoPlayer');
@@ -22,10 +23,16 @@ const DEFAULTS = {
     emptyGameTtlMs: 10 * 60 * 1000, // how long a game with nobody connected is kept
     createCooldownMs: 2000,
     maxGames: 500,
+    maxGamesEach: 25, // open games started from one network, which may be a whole school
+    maxConnectionsEach: 200,
+    addressOf: () => null, // the network a connection comes from, or null not to limit it
+    resumeMs: 10 * 1000, // least time to come back to a waiting room after a restart
     eventBurst: 30, // events one connection may send at once...
     eventsPerSecond: 10, // ...and how fast that allowance refills
     resultRetryMs: 3000,
     accounts: null, // from accounts/, or null when they are switched off
+    handover: null, // from handover.js, or null to end all games with the server
+    watch: { count: () => {} }, // from watch.js
     debugEvents: false
 };
 
@@ -36,19 +43,24 @@ const DEFAULTS = {
  * only to that player's browser, and is the only way back into the seat.
  */
 const attachGameServer = (io, options = {}) => {
-    const config = { ...DEFAULTS, ...options };
+    const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
+    const config = { ...DEFAULTS, ...given };
     const rooms = new Map(); // gameId -> { game, seats, timer, turnStartedAt, turnPlayerId, emptySince }
     const seatsByToken = new Map(); // token -> seat
     const leavers = new Leavers();
+    const connections = new Map(); // network -> open connections
+    const saving = new Set(); // results on their way to the database
+    let stopping = false;
 
     // --- Rooms and seats ---
 
     // Strangers meet in public rooms, which start by themselves and have no host
-    const createRoom = (game, { isPublic = false } = {}) => {
+    const createRoom = (game, { isPublic = false, address = null } = {}) => {
         while (rooms.has(game.id)) game.id = game.generateGameId();
         const room = {
             game,
             isPublic,
+            address,
             startsAt: isPublic ? Date.now() + config.matchWaitMs : null,
             seats: new Map(),
             timer: isPublic ? PUBLIC_TIMER : cleanTimerSettings(),
@@ -96,6 +108,7 @@ const attachGameServer = (io, options = {}) => {
             guest: null,
             wasPerson: false, // somebody sat here, even if a bot plays for them now
             accountId: null,
+            cameAlong: false, // handed over with the game, and not back yet
             result: null // how saving the finished game went, for after a refresh
         };
         room.seats.set(playerId, seat);
@@ -141,6 +154,7 @@ const attachGameServer = (io, options = {}) => {
         seat.socket = socket;
         seat.disconnectedAt = null;
         seat.misses = 0;
+        seat.cameAlong = false;
         seat.wasPerson = true;
         seat.accountId = socket.data.accountId ?? seat.accountId;
         socket.data.seat = seat;
@@ -263,7 +277,8 @@ const attachGameServer = (io, options = {}) => {
                 stats: game.calculateTournamentStats(),
                 message: `${winner.name} wins the tournament!`
             });
-            saveResults(room, winner.id);
+            if (!isPractice(room)) config.watch.count('finished');
+            keepSaving(room, winner.id);
         }
     };
 
@@ -304,11 +319,21 @@ const attachGameServer = (io, options = {}) => {
         }
     };
 
+    const keepSaving = (room, winnerId) => {
+        const save = saveResults(room, winnerId).finally(() => saving.delete(save));
+        saving.add(save);
+    };
+
+    const isPractice = (room) => [...room.seats.values()].filter(seat => seat.wasPerson).length < 2 && !room.isPublic;
+
     // Bots stop playing once nobody is watching. If everyone was already out or
     // had walked out, the game still counts, and nobody won it.
     const saveUnfinished = (room) => {
+        if (room.game.gameState !== 'playing') return;
+        const isOut = (seat) => !seat.wasPerson || player(seat).isEliminated;
+        if (!isPractice(room)) config.watch.count([...room.seats.values()].every(isOut) ? 'finished' : 'abandoned');
         const isDone = (seat) => !seat.wasPerson || seat.left || player(seat).isEliminated;
-        if (room.game.gameState === 'playing' && [...room.seats.values()].every(isDone)) saveResults(room, null);
+        if ([...room.seats.values()].every(isDone)) keepSaving(room, null);
     };
 
     // --- Turn clock ---
@@ -403,6 +428,7 @@ const attachGameServer = (io, options = {}) => {
         const result = game.startGame();
         if (result.success) {
             const bots = game.players.filter(p => p.isBot).length;
+            config.watch.count(isPractice(room) ? 'practice' : 'started');
             logger.info(`Game ${game.id} started with ${game.players.length} players, ${bots} of them bots`);
             resetTurn(room);
         }
@@ -456,11 +482,61 @@ const attachGameServer = (io, options = {}) => {
         }
     };
 
+    // --- Moving to another server ---
+
+    const packRoom = (room) => v8.serialize({
+        game: room.game.toData(),
+        isPublic: room.isPublic,
+        timer: room.timer,
+        trail: room.trail,
+        moves: room.moves,
+        nextRoundAt: room.nextRoundAt,
+        seats: [...room.seats.values()].map(({ playerId, token, left, isBot, botSpeed, misses, guest, wasPerson, accountId, result }) => (
+            { playerId, token, left, isBot, botSpeed, misses, guest, wasPerson, accountId: accountId && String(accountId), result }
+        ))
+    });
+
+    // Paused, like any game with nobody connected, until the first player is back
+    const unpackRoom = (data) => {
+        const { game: gameData, seats, isPublic, ...rest } = v8.deserialize(data);
+        const game = Game.fromData(gameData);
+        const room = createRoom(game, { isPublic });
+        const now = Date.now();
+        Object.assign(room, rest, { emptySince: now, startsAt: isPublic ? now + config.resumeMs : null });
+        for (const { playerId, token, accountId, ...saved } of seats) {
+            const seat = createSeat(room, playerId);
+            seatsByToken.delete(seat.token);
+            Object.assign(seat, saved, { token, disconnectedAt: now, cameAlong: true, accountId: accountId && config.accounts ? config.accounts.idFrom(accountId) : null });
+            if (!seat.left) seatsByToken.set(token, seat);
+            if (!seat.isBot) player(seat).isConnected = false;
+        }
+        room.turnPlayerId = game.getCurrentPlayer()?.id ?? null;
+        if (game.gameState === 'playing' && !game.roundInProgress) {
+            const wait = Math.max(3000, room.nextRoundAt - now);
+            room.nextRoundAt = now + wait;
+            game.scheduleNextRound(wait);
+        }
+    };
+
+    config.handover?.start(unpackRoom);
+
     const ticker = setInterval(() => [...rooms.values()].forEach(updateRoom), config.tickMs);
 
     // --- Player actions ---
 
     io.on('connection', (socket) => {
+        const address = config.addressOf(socket.request);
+        if (address) {
+            const open = (connections.get(address) ?? 0) + 1;
+            connections.set(address, open);
+            socket.on('disconnect', () => {
+                const left = connections.get(address) - 1;
+                if (left) connections.set(address, left);
+                else connections.delete(address);
+            });
+            if (open > config.maxConnectionsEach) return socket.disconnect(true);
+        }
+
         const events = new RateLimiter(config.eventBurst, config.eventsPerSecond);
         const chats = new RateLimiter(5, 0.5);
         const wrongCodes = new RateLimiter(10, 0.1); // too slow to guess your way into a private room
@@ -471,17 +547,21 @@ const attachGameServer = (io, options = {}) => {
 
         const on = (event, handler) => {
             socket.on(event, (data) => {
+                if (stopping) return; // the next server will show them where they were
                 if (!events.allow()) {
                     if (++ignored === 1) fail('Slow down a little');
                     if (ignored > 200) socket.disconnect(true);
                     return;
                 }
                 ignored = 0;
-                try {
-                    handler(data && typeof data === 'object' ? data : {}, data);
-                } catch (error) {
+                const failed = (error) => {
                     logger.error(`Error handling ${event}:`, error);
                     fail('Something went wrong. Please try again.');
+                };
+                try {
+                    handler(data && typeof data === 'object' ? data : {}, data)?.catch?.(failed);
+                } catch (error) {
+                    failed(error);
                 }
             });
         };
@@ -505,14 +585,20 @@ const attachGameServer = (io, options = {}) => {
         };
 
         const mayCreate = () => {
-            if (rooms.size >= config.maxGames) return fail('The server is full right now. Please try again soon.') && false;
+            if (rooms.size >= config.maxGames) {
+                config.watch.count('full');
+                return fail('The server is full right now. Please try again soon.') && false;
+            }
+            if (address && [...rooms.values()].filter(room => room.address === address).length >= config.maxGamesEach) {
+                return fail('There are too many open games on your network. Please finish one first.') && false;
+            }
             if (!creations.allow()) return fail('Please wait a moment before creating another game') && false;
             return true;
         };
 
         const openRoom = (name, options) => {
             const playerId = newPlayerId();
-            const room = createRoom(new Game([playerId], [name], playerId), options);
+            const room = createRoom(new Game([playerId], [name], playerId), { ...options, address });
             logger.info(`${room.isPublic ? 'Public game' : 'Game'} ${room.game.id} created`);
             return createSeat(room, playerId);
         };
@@ -592,8 +678,13 @@ const attachGameServer = (io, options = {}) => {
             broadcast(room);
         });
 
-        on('rejoin', (data) => {
-            const seat = typeof data.token === 'string' ? seatsByToken.get(data.token) : null;
+        on('rejoin', async (data) => {
+            const find = () => (typeof data.token === 'string' ? seatsByToken.get(data.token) : null);
+            if (config.handover && !find()) {
+                await config.handover.waitFor(find);
+                if (!socket.connected || stopping) return;
+            }
+            const seat = find();
             if (!seat) return socket.emit('rejoinFailed', { reason: 'gone' });
             if (seat.socket === socket) return;
             if (seat.socket && data.onlyIfVacant) return socket.emit('rejoinFailed', { reason: 'inUse' });
@@ -604,8 +695,9 @@ const attachGameServer = (io, options = {}) => {
                 releaseSocket(seat);
                 previous.emit('seatTaken');
             }
+            const { cameAlong } = seat;
             seatSocket(seat, socket);
-            socket.to(seat.room.game.id).emit('playerReconnected', { playerName: player(seat).name });
+            if (!cameAlong) socket.to(seat.room.game.id).emit('playerReconnected', { playerName: player(seat).name });
             broadcast(seat.room);
             sendClock(seat.room);
             if (seat.room.game.gameState === 'finished') {
@@ -758,6 +850,7 @@ const attachGameServer = (io, options = {}) => {
             const result = game.resetForNewGame();
             if (!result.success) return fail(result.error);
             room.trail = [];
+            config.watch.count(isPractice(room) ? 'practice' : 'started');
             // Players who had gone are not dealt in, so their seats go too
             [...room.seats.values()].filter(s => !player(s)).forEach(dropSeat);
             resetTurn(room);
@@ -805,8 +898,24 @@ const attachGameServer = (io, options = {}) => {
 
     return {
         rooms,
-        close: () => {
+        // Passes every game on, or ends them if there is nowhere to leave them
+        close: async ({ handOver = true } = {}) => {
+            stopping = true;
             clearInterval(ticker);
+            if (config.handover && handOver) {
+                try {
+                    await config.handover.stop();
+                    // Bots and timers must not move on once a game is packed
+                    for (const room of rooms.values()) {
+                        clearTimeout(room.botTimer);
+                        clearTimeout(room.game.nextRoundTimer);
+                    }
+                    await Promise.race([Promise.allSettled([...saving]), new Promise(resolve => setTimeout(resolve, 3000).unref())]);
+                    await config.handover.leave([...rooms.values()].map(packRoom));
+                } catch (error) {
+                    logger.error('The games could not be handed over:', error);
+                }
+            }
             [...rooms.values()].forEach(removeRoom);
         }
     };

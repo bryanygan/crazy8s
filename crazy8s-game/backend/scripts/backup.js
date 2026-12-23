@@ -12,6 +12,8 @@ const path = require('path');
 const zlib = require('zlib');
 const { MongoClient, BSON: { EJSON } } = require('mongodb');
 const { storageFrom } = require('./storage');
+const { alerterFrom } = require('../src/accounts/mail');
+const { summary } = require('../src/watch');
 
 const COLLECTIONS = ['accounts', 'results'];
 const BATCH = 1000;
@@ -85,6 +87,8 @@ const main = async () => {
     const client = new MongoClient(process.env.MONGODB_URI);
     try {
         console.log(`${action} "${client.db().databaseName}":`, await run(client.db(), file));
+        const alert = action === 'weekly' && alerterFrom(process.env);
+        if (alert) await alert("Crazy 8's: your week", `${await summary(client.db())}\n\nThe weekly backup worked.`);
     } finally {
         await client.close();
     }

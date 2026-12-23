@@ -9,7 +9,7 @@ const startAccounts = (env = process.env) => {
     const sendCode = mailerFrom(env);
     const database = connectDatabase(env.MONGODB_URI);
     const accounts = createAccounts({ db: database.db, sendCode, dailyEmails: Number(env.EMAILS_PER_DAY) || undefined });
-    return { ...accounts, close: database.close };
+    return { ...accounts, db: database.db, close: database.close };
 };
 
 module.exports = startAccounts;

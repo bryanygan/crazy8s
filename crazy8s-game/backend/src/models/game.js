@@ -1007,17 +1007,27 @@ class Game {
         this.currentRound++;
         this.roundInProgress = false;
         
-        // Clear timers
-        if (this.nextRoundTimer) {
-            clearTimeout(this.nextRoundTimer);
-        }
-        
-        // 10-second delay before auto-starting next round (gives time for manual start)
+        // Gives time to start it by hand
+        this.scheduleNextRound(NEXT_ROUND_DELAY_MS);
+    }
+
+    scheduleNextRound(delayMs) {
+        clearTimeout(this.nextRoundTimer);
         this.nextRoundTimer = setTimeout(() => {
             this.startNextRound();
             this.emitEvent('roundStarted', { round: this.currentRound });
-        }, NEXT_ROUND_DELAY_MS);
+        }, delayMs);
         this.nextRoundTimer.unref();
+    }
+
+    // Everything but the timer and the listener is plain data
+    toData() {
+        const { onEvent, nextRoundTimer, ...data } = this; // eslint-disable-line no-unused-vars
+        return data;
+    }
+
+    static fromData(data) {
+        return Object.assign(new Game([], []), data);
     }
 
     // Manual start next round (can be called by safe players)

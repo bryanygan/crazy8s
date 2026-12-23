@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 const SLOW_MS = 5000;
 
-const Connecting = ({ hasSeat, onRetry, onLearn }) => {
+const Connecting = ({ hasSeat, connected = false, onRetry, onLearn }) => {
   const [tries, setTries] = useState(0);
   const [slow, setSlow] = useState(false);
 
@@ -19,7 +19,9 @@ const Connecting = ({ hasSeat, onRetry, onLearn }) => {
 
   let title = hasSeat ? 'Getting you back to your game' : 'Connecting';
   let text = hasSeat ? 'Your seat is being held for you.' : 'This usually takes a second or two.';
-  if (slow) {
+  if (slow && connected) {
+    text = 'This is taking longer than usual. Your seat is still being held.';
+  } else if (slow) {
     title = "We can't reach the game";
     text = `Check your connection. We'll keep trying${hasSeat ? ', and your seat is held for a while' : ''}.`;
   }
