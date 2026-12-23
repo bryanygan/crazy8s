@@ -429,6 +429,26 @@ describe('coming and going', () => {
         expect(names.indexOf('handUpdate')).toBeLessThan(names.indexOf('gameUpdate'));
     });
 
+    test.each([[true, 500], [false, 2500]])('bots skip the animation pause only when everyone uses Quick (second player: %s)', async (quickCards, delay) => {
+        await startServer({ showPlayMs: () => 2000, botMoveMs: { normal: [500, 500] } });
+        const [host, guest] = await lobby(2);
+        host.socket.emit('botSpeed', { speed: 'normal', quickCards: true });
+        guest.socket.emit('botSpeed', { speed: 'normal', quickCards });
+        const room = roomOf(host);
+        await until(() => room.seats.get(guest.seat.playerId).socket.data.quickCards === quickCards, 'guest choice');
+        host.socket.emit('addBot', {});
+        host.socket.emit('startGame', {});
+        await until(() => host.state.gameState === 'playing', 'start');
+        const game = gameOf(host);
+        const card = { id: 'skip', rank: 'Jack', suit: 'Clubs' };
+        game.getCurrentPlayer().hand.push(card);
+        game.discardPile.push({ ...card, id: 'same' });
+        host.socket.emit('playCard', { cards: [card] });
+        await until(() => room.trail.length, 'play');
+        expect(room.seats.get(room.turnPlayerId).isBot).toBe(true);
+        expect(room.botDelay).toBe(delay);
+    });
+
     test('the time to watch a play land is not taken from the next player', async () => {
         await startServer({ showPlayMs: () => 5000 });
         const players = await started(2);

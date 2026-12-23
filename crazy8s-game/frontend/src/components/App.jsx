@@ -31,8 +31,8 @@ const App = () => {
   const isHost = !game?.isPublic && game?.gameCreator === me;
 
   useEffect(() => {
-    if (me) send('botSpeed', { speed: settings.botSpeed });
-  }, [me, send, settings.botSpeed]);
+    if (connected && !rejoining && me) send('botSpeed', { speed: settings.botSpeed, quickCards: settings.quickCards });
+  }, [connected, rejoining, me, send, settings.botSpeed, settings.quickCards]);
 
   const onSettings = (changes) => {
     // Time alone with bots is a separate choice
