@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 
 const SUITS = ['Hearts', 'Diamonds', 'Clubs', 'Spades'];
+const PLENTY = 12; // cards owed. Bots that all pile on beyond this feed each other ever bigger hands
 const MOST_IDEAS = 400; // stacks a hard bot looks at before it decides
 
 const favouriteSuit = (hand) => {
@@ -38,22 +39,31 @@ const normal = (game, { hand }) => {
     ].map(cards => ({ cards, suit }));
 };
 
-// Every stack this hand allows, up to a limit
-const allStacks = (game, hand) => {
-    const found = [];
-    const grow = (stack) => {
-        found.push(stack);
-        const last = stack.at(-1);
-        const goesOn = game.simulateTurnControl(stack);
-        for (const card of hand) {
-            if (found.length >= MOST_IDEAS) return;
-            if (stack.includes(card)) continue;
-            const isPair = card.suit === last.suit && ['Ace2', '2Ace'].includes(last.rank + card.rank);
-            if (card.rank === last.rank || isPair || (goesOn && (card.suit === last.suit || isWild(card)))) grow([...stack, card]);
-        }
-    };
-    hand.filter(card => game.isValidPlay(card, 'Hearts')).forEach(card => grow([card]));
-    return found;
+// Longer stacks, up to a limit. Every first card gets an equal share of it, or
+// the many orders of one set would crowd out everything else.
+const longStacks = (game, hand) => {
+    const starts = hand.filter(card => game.isValidPlay(card, 'Hearts'));
+    const share = Math.ceil(MOST_IDEAS / Math.max(1, starts.length));
+    return starts.flatMap(start => {
+        const found = [];
+        const grow = (stack) => {
+            found.push(stack);
+            const last = stack.at(-1);
+            const goesOn = game.simulateTurnControl(stack);
+            const tried = new Set(); // two decks hold the same card twice
+            for (const card of hand) {
+                if (found.length >= share) return;
+                const name = card.rank + card.suit;
+                if (tried.has(name) || stack.includes(card)) continue;
+                const isPair = card.suit === last.suit && ['Ace2', '2Ace'].includes(last.rank + card.rank);
+                if (card.rank !== last.rank && !isPair && !(goesOn && (card.suit === last.suit || isWild(card)))) continue;
+                tried.add(name);
+                grow([...stack, card]);
+            }
+        };
+        grow([start]);
+        return found;
+    });
 };
 
 // Plans across ranks, saves 8s, and goes after whoever is about to finish. It
@@ -77,12 +87,14 @@ const hard = (game, me) => {
         points += 3 * left.filter(isWild).length;
         points += 0.5 * others.filter(card => card.suit === suit).length;
         const added = count('Ace') * 4 + count('2') * 2;
+        points -= 5 * Math.max(0, game.drawStack + added - Math.max(PLENTY, game.drawStack + 2));
         if (steps === 0) return points - (left.some(card => isWild(card) || card.suit === suit) ? 0 : 4);
         if (added) points += added * 0.3 * (1 + danger(next));
         else points -= danger(next);
         return points;
     };
-    return allStacks(game, me.hand)
+    const whole = normal(game, me).map(({ cards }) => cards).filter(([first]) => game.isValidPlay(first, 'Hearts'));
+    return [...whole, ...longStacks(game, me.hand)]
         .map(cards => ({ cards, suit: favouriteSuit(me.hand.filter(card => !cards.includes(card))), points: score(cards) }))
         .sort((a, b) => b.points - a.points);
 };
