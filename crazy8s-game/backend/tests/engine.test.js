@@ -279,3 +279,39 @@ describe('drawing and penalties', () => {
         expect(game.playerHasPlayableCard('a')).toBe(true);
     });
 });
+
+describe('who starts', () => {
+    const starter = (game) => game.getCurrentPlayer().id;
+    const knockOut = (game, id) => {
+        clearTimeout(game.nextRoundTimer);
+        game.activePlayers.filter(p => p.id !== id).forEach(p => game.markPlayerSafe(p));
+        clearTimeout(game.nextRoundTimer);
+    };
+
+    test('the start passes round the table each round, skips whoever is out, and carries on in a rematch', () => {
+        const game = new Game(['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'd']);
+        game.startGame(2);
+        expect(starter(game)).toBe('c');
+        knockOut(game, 'd');
+        game.startNextRound();
+        expect(starter(game)).toBe('a'); // d would have been next
+        knockOut(game, 'c');
+        game.startNextRound();
+        expect(starter(game)).toBe('b');
+        knockOut(game, 'b');
+        expect(game.gameState).toBe('finished');
+        game.players[2].isConnected = false;
+        expect(game.resetForNewGame().success).toBe(true);
+        expect(starter(game)).toBe('d'); // c has gone
+        clearTimeout(game.nextRoundTimer);
+    });
+
+    test('a game saved before this was added still starts its next round', () => {
+        const game = new Game(['a', 'b', 'c'], ['a', 'b', 'c']);
+        game.startGame();
+        game.firstPlayerId = null;
+        knockOut(game, 'a');
+        game.startNextRound();
+        expect(starter(game)).toBe('b');
+    });
+});

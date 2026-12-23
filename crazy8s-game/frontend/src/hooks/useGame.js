@@ -26,6 +26,7 @@ export const useGame = () => {
   const [muted, setMuted] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [hasAccounts, setHasAccounts] = useState(false);
+  const [dealing, setDealing] = useState(false); // a game against bots is on its way
   const [result, setResult] = useState(null); // how saving the finished game went
   const socketRef = useRef(null);
   const nextToast = useRef(0);
@@ -64,6 +65,7 @@ export const useGame = () => {
 
     socket.on('connect', () => {
       setConnected(true);
+      setDealing(false);
       if (session.get()) socket.emit('signIn', { session: session.get() });
       const seat = getSavedSeat();
       setRejoining(seat !== null);
@@ -116,6 +118,7 @@ export const useGame = () => {
     // An update can still arrive just after leaving
     socket.on('gameUpdate', (update) => {
       if (!myIdRef.current) return;
+      setDealing(false);
       if (update.nextRoundIn != null) setNextRoundAt(Date.now() + update.nextRoundIn);
       setGame({ ...update, startsAt: update.startsIn == null ? null : Date.now() + update.startsIn });
     });
@@ -137,7 +140,10 @@ export const useGame = () => {
     socket.on('playerDisconnected', ({ playerName }) => playerName && toast(`${playerName} lost connection`));
     socket.on('playerReconnected', ({ playerName }) => toast(`${playerName} is back`));
     socket.on('success', toast);
-    socket.on('error', toast);
+    socket.on('error', (text) => {
+      setDealing(false);
+      toast(text);
+    });
 
     return () => {
       socketRef.current = null;
@@ -162,15 +168,16 @@ export const useGame = () => {
     send('quickPlay', { playerName: name, guest: guestId() });
   }, [send, leave]);
 
-  // Alone with bots, and no clock
-  const practise = useCallback((name = savedName()) => {
+  const playSolo = useCallback(({ bots, skill, soloSeconds }, name = savedName()) => {
+    if (myIdRef.current) leave();
     saveName(name);
-    send('createGame', { playerName: name, practice: true, timerSettings: timerSettings(0) });
-  }, [send]);
+    setDealing(true);
+    send('createGame', { playerName: name, practice: true, bots, skill, timerSettings: timerSettings(soloSeconds) });
+  }, [send, leave]);
 
   const toggleMute = useCallback((id) => {
     setMuted(all => (all.includes(id) ? all.filter(m => m !== id) : [...all, id]));
   }, []);
 
-  return { hasAccounts, result, connected, rejoining, me, game, hand, clock, nextRoundAt, messages, toasts, toast, send, retry, leave, playNow, practise, muted, toggleMute };
+  return { hasAccounts, result, connected, rejoining, me, game, hand, clock, nextRoundAt, messages, toasts, toast, send, retry, leave, playNow, playSolo, dealing, muted, toggleMute };
 };

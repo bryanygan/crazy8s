@@ -1,6 +1,8 @@
 // Everything that arrives over a socket is untrusted. These turn it into
 // something safe to use, or reject it.
 
+const { SKILLS } = require('./autoPlayer');
+
 const MAX_NAME = 20;
 const MAX_CHAT = 200;
 
@@ -31,6 +33,9 @@ const cleanTimerSettings = (value) => {
     };
 };
 
+// A game against bots only
+const cleanSolo = ({ bots, skill }) => ({ bots: clamp(bots, 1, 3, 3), skill: SKILLS.includes(skill) ? skill : 'normal' });
+
 const cleanCards = (value) => {
     if (!Array.isArray(value) || value.length === 0 || value.length > 52) return null;
     const isCard = (c) => c && typeof c === 'object' && typeof c.rank === 'string' && typeof c.suit === 'string';
@@ -53,4 +58,4 @@ class RateLimiter {
     }
 }
 
-module.exports = { cleanName, cleanChat, cleanCode, cleanGuest, cleanTimerSettings, cleanCards, RateLimiter };
+module.exports = { cleanName, cleanChat, cleanCode, cleanGuest, cleanTimerSettings, cleanSolo, cleanCards, RateLimiter };

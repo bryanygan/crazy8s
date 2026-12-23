@@ -6,7 +6,7 @@ import { saveName, savedName } from '../utils/guest';
 import { hasLearned } from '../utils/learned';
 import { cleanCode, clearInvite, inviteCode } from '../utils/invite';
 
-const Home = ({ send, playNow, turnSeconds, onLearn, signedIn, onAccount }) => {
+const Home = ({ send, playNow, onSolo, turnSeconds, onLearn, signedIn, onAccount }) => {
   const [invite, setInvite] = useState(inviteCode);
   const [joining, setJoining] = useState(Boolean(invite));
   const [name, setName] = useState(savedName);
@@ -17,6 +17,7 @@ const Home = ({ send, playNow, turnSeconds, onLearn, signedIn, onAccount }) => {
     e.preventDefault();
     saveName(name.trim());
     if (joining) send('joinGame', { playerName: name, gameId: cleanCode(code) });
+    else if (e.nativeEvent.submitter?.value === 'solo') onSolo();
     else if (e.nativeEvent.submitter?.value === 'private') send('createGame', { playerName: name, timerSettings: timerSettings(turnSeconds) });
     else playNow(name);
   };
@@ -61,6 +62,7 @@ const Home = ({ send, playNow, turnSeconds, onLearn, signedIn, onAccount }) => {
         ) : (
           <>
             <button type="submit" className="button">Play now</button>
+            <button type="submit" value="solo" className="button button-line">Play against bots</button>
             {!hasLearned() && <button type="button" className="button button-line" onClick={learn}>Learn how to play</button>}
             <div className="home-friends">
               <h2>Play with friends</h2>

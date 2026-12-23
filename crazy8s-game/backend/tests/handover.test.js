@@ -14,7 +14,7 @@ const startServer = async (options = {}) => {
     const server = http.createServer();
     const io = new Server(server);
     const games = attachGameServer(io, {
-        tickMs: 20, createCooldownMs: 0, showPlayMs: () => 0,
+        tickMs: 20, createCooldownMs: 0, showPlayMs: () => 0, pickFirst: () => 0,
         botMoveMs: { slow: [0, 1], normal: [0, 1], fast: [0, 1] },
         handover: createHandover(database.db, { everyMs: 30 }),
         ...options
@@ -135,7 +135,7 @@ test('a waiting room keeps its code, host and guests', async () => {
 test('the break between rounds still ends, and bots keep playing', async () => {
     const old = await startServer();
     const a = await open(old);
-    a.socket.emit('createGame', { playerName: 'Ann', practice: true });
+    a.socket.emit('createGame', { playerName: 'Ann', practice: true, skill: 'hard' });
     await until(() => a.state?.gameState === 'playing', 'practice');
     const { game } = old.games.rooms.get(a.seat.gameId);
     // Everybody but one bot goes out
@@ -145,6 +145,8 @@ test('the break between rounds still ends, and bots keep playing', async () => {
     await old.stop();
     const a2 = await back(next, a);
     expect(a2.state.nextRoundIn).toBeGreaterThan(0);
+    expect(a2.state.solo).toBe('hard');
+    expect([...next.games.rooms.get(a.seat.gameId).seats.values()].filter(s => s.botSkill === 'hard')).toHaveLength(3);
     a2.socket.emit('startNextRound', {});
     await until(() => a2.state.nextRoundIn === null && a2.hand?.length >= 8, 'the next round');
 });

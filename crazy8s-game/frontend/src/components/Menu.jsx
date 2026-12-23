@@ -5,14 +5,14 @@ import Rules from './Rules';
 
 export const TURN_LIMITS = [[30, '30 sec'], [60, '1 min'], [120, '2 min'], [0, 'None']];
 
-const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
+const Menu = ({ game, isHost, settings, onSettings, onSolo, onLeave, onClose }) => {
   const [leaving, setLeaving] = useState(false);
   const [reading, setReading] = useState(false);
   if (reading) return <Rules onClose={onClose} />;
   if (leaving) {
     return (
       <Dialog title="Leave this game?" onClose={() => setLeaving(false)}>
-        <p>You can't come back to it. A bot will play your cards.</p>
+        <p>You can't come back to it.{!game.solo && ' A bot will play your cards.'}</p>
         {game.isPublic && <p>If you often leave early, you'll have to wait before your next game.</p>}
         <button type="button" className="button" onClick={onLeave}>Leave game</button>
         <button type="button" className="button button-quiet" onClick={() => setLeaving(false)}>Keep playing</button>
@@ -35,7 +35,7 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
       />
       {isHost && (
         <Choice
-          label="Time per turn, for everyone"
+          label={game.solo ? 'Time per turn' : 'Time per turn, for everyone'}
           value={game.turnSeconds ?? settings.turnSeconds}
           options={TURN_LIMITS}
           onChange={(turnSeconds) => onSettings({ turnSeconds })}
@@ -52,8 +52,9 @@ const Menu = ({ game, isHost, settings, onSettings, onLeave, onClose }) => {
       {game.players.some(p => p.isBot) && game.players.filter(p => !p.isBot).length > 1 && (
         <p className="menu-note">Bots go at the slowest speed anyone here picks.</p>
       )}
-      {!game.isPublic && <p className="menu-id">Room code <strong>{game.gameId}</strong></p>}
+      {!game.isPublic && !game.solo && <p className="menu-id">Room code <strong>{game.gameId}</strong></p>}
       <button type="button" className="button" onClick={onClose}>Back to the game</button>
+      {game.solo && <button type="button" className="button button-quiet" onClick={onSolo}>Start a new game</button>}
       <button type="button" className="button button-quiet" onClick={() => setReading(true)}>Rules</button>
       <button type="button" className="button button-quiet" onClick={() => setLeaving(true)}>Leave game</button>
     </Dialog>

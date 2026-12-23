@@ -39,7 +39,7 @@ const useSpoken = (message) => {
 };
 
 // `coach` is only there in the tutorial, which runs on this same table
-const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAccount, coach }) => {
+const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAccount, onSolo, onSoloAgain, coach }) => {
   const { game, me, hand, clock, messages, nextRoundAt, send, leave, playNow, muted, toggleMute } = state;
   const [selected, setSelected] = useState([]);
   const [problem, setProblem] = useState('');
@@ -115,6 +115,7 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
     return `Play ${whatFits(game)}`;
   };
 
+  const skipAhead = () => send('skipAhead');
   const nextGame = () => playNow();
   const drawLabel = mustDecide ? 'Pass' : `Draw${game.drawStack ? ` ${game.drawStack}` : ''}`;
   const drawOrPass = () => {
@@ -139,7 +140,7 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
         <span>{coach?.label ?? `Round ${game.roundNumber}`}</span>
         {saidBy(me) && <span className="said" role="status"><span className="sr-only">You said </span>{saidBy(me)}</span>}
         {coach ? <button type="button" onClick={coach.onLeave}>Leave</button> : <span>
-          <button type="button" onClick={() => setOpen('chat')}>{game.isPublic ? 'Say' : 'Chat'}{unread && <i className="unread" />}{unread && <span className="sr-only">, new messages</span>}</button>
+          {!game.solo && <button type="button" onClick={() => setOpen('chat')}>{game.isPublic ? 'Say' : 'Chat'}{unread && <i className="unread" />}{unread && <span className="sr-only">, new messages</span>}</button>}
           <button type="button" onClick={() => setOpen('menu')}>Menu</button>
         </span>}
       </header>
@@ -180,6 +181,10 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
         <div className="actions actions-one">
           <button type="button" className="button" disabled={Boolean(flying)} onClick={coach.next}>Next</button>
         </div>
+      ) : game.solo && (myself?.isSafe || myself?.isEliminated) ? (
+        <div className="actions actions-one">
+          <button type="button" className="button" disabled={between || game.gameState !== 'playing'} onClick={skipAhead}>{myself.isEliminated ? 'See who wins' : 'Skip to the next round'}</button>
+        </div>
       ) : game.isPublic && myself?.isEliminated ? (
         <div className="actions actions-one">
           <button type="button" className="button" onClick={nextGame}>Play a new game</button>
@@ -201,8 +206,8 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
 
       {flying && <Flight key={flying.id} move={flying} from={from} onLand={land} />}
 
-      {between && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} />}
-      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} result={state.result} signedIn={signedIn} keptClaim={keptClaim} onAccount={onAccount} />}
+      {between && !flying && <RoundEnd game={game} me={me} nextRoundAt={nextRoundAt} onStart={() => send('startNextRound')} onLeave={leave} onNextGame={nextGame} onSoloAgain={onSoloAgain} onSkip={skipAhead} />}
+      {game.gameState === 'finished' && !flying && <Results game={game} me={me} isHost={isHost} send={send} onLeave={leave} onNextGame={nextGame} onSolo={onSolo} onSoloAgain={onSoloAgain} result={state.result} signedIn={signedIn} keptClaim={keptClaim} onAccount={onAccount} />}
       {isIdle && !myself?.isEliminated && !myself?.isSafe && !between && game.gameState === 'playing' && (
         <Dialog title="Still there?">
           <p>You missed a couple of turns, so a bot is playing for you.</p>
@@ -214,7 +219,7 @@ const Table = ({ state, isHost, settings, onSettings, signedIn, keptClaim, onAcc
         <SuitPicker left={hand.filter(card => !selected.some(s => s.id === card.id))} onPick={play} onClose={() => setOpen(null)} />
       )}
       {open === 'menu' && (
-        <Menu game={game} isHost={isHost} settings={settings} onSettings={onSettings} onLeave={leave} onClose={() => setOpen(null)} />
+        <Menu game={game} isHost={isHost} settings={settings} onSettings={onSettings} onSolo={() => { setOpen(null); onSolo(); }} onLeave={leave} onClose={() => setOpen(null)} />
       )}
       {open === 'chat' && game.isPublic && (
         <Phrases game={game} me={me} muted={muted} onMute={toggleMute} send={send} onClose={() => setOpen(null)} />

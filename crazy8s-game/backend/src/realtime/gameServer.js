@@ -3,12 +3,13 @@ const v8 = require('v8');
 const Game = require('../models/game');
 const logger = require('../utils/logger');
 const { playTurn, forfeitTurn } = require('./autoPlayer');
-const { cleanName, cleanChat, cleanCode, cleanGuest, cleanTimerSettings, cleanCards, RateLimiter } = require('./input');
+const { cleanName, cleanChat, cleanCode, cleanGuest, cleanTimerSettings, cleanSolo, cleanCards, RateLimiter } = require('./input');
 const { isDecent, PHRASES, BOT_NAMES, Leavers } = require('./strangers');
 
 const MAX_PLAYERS = 4;
 const TRAIL_LENGTH = 6; // recent moves shown to players
 const PUBLIC_TIMER = { enableTimer: true, timerDuration: 30, timerWarningTime: 10 };
+const MOST_SKIPPED = 400; // turns, so that one endless game can't hold up the others
 const MISSES_ALLOWED = 2; // turns in a row somebody may miss before a bot plays for them
 
 const DEFAULTS = {
@@ -30,6 +31,7 @@ const DEFAULTS = {
     eventBurst: 30, // events one connection may send at once...
     eventsPerSecond: 10, // ...and how fast that allowance refills
     resultRetryMs: 3000,
+    pickFirst: (count) => crypto.randomInt(count), // who starts a new game
     accounts: null, // from accounts/, or null when they are switched off
     handover: null, // from handover.js, or null to end all games with the server
     watch: { count: () => {} }, // from watch.js
@@ -60,6 +62,7 @@ const attachGameServer = (io, options = {}) => {
         const room = {
             game,
             isPublic,
+            solo: null, // how good the bots are, in a game against bots only
             address,
             startsAt: isPublic ? Date.now() + config.matchWaitMs : null,
             seats: new Map(),
@@ -104,6 +107,7 @@ const attachGameServer = (io, options = {}) => {
             left: false,
             isBot: false,
             botSpeed: 'normal',
+            botSkill: 'normal',
             misses: 0, // turns in a row the clock ran out on
             guest: null,
             wasPerson: false, // somebody sat here, even if a bot plays for them now
@@ -143,6 +147,7 @@ const attachGameServer = (io, options = {}) => {
         const names = BOT_NAMES.filter(name => !taken.includes(name));
         const seat = addPlayer(room, names[crypto.randomInt(names.length)]);
         seat.isBot = true;
+        seat.botSkill = room.solo ?? 'normal';
         player(seat).isBot = true;
     };
 
@@ -215,6 +220,7 @@ const attachGameServer = (io, options = {}) => {
             ...room.game.getGameState(),
             trail: room.trail,
             isPublic: room.isPublic,
+            solo: room.solo,
             startsIn: game.gameState === 'waiting' && room.startsAt ? Math.max(0, room.startsAt - Date.now()) : null,
             nextRoundIn: game.gameState === 'playing' && !game.roundInProgress && room.nextRoundAt ? Math.max(0, room.nextRoundAt - Date.now()) : null,
             turnSeconds: room.timer.enableTimer ? room.timer.timerDuration : 0,
@@ -409,7 +415,7 @@ const attachGameServer = (io, options = {}) => {
         const { id, name } = game.getCurrentPlayer();
         const seat = room.seats.get(id);
         const playForThem = !seat.socket || isIdle(seat);
-        const { played, drew } = playForThem ? playTurn(game, id) : forfeitTurn(game, id);
+        const { played, drew } = playForThem ? playTurn(game, id, seat.botSkill) : forfeitTurn(game, id);
         if (!playForThem) seat.misses++;
 
         const everyone = io.to(game.id);
@@ -425,7 +431,7 @@ const attachGameServer = (io, options = {}) => {
         // Check first, or a failed start would cost them their place
         if (game.players.length - gone.length < 2) return { success: false, error: 'Wait for one more player, or add a bot' };
         gone.forEach(dropSeat);
-        const result = game.startGame();
+        const result = game.startGame(config.pickFirst(game.players.length));
         if (result.success) {
             const bots = game.players.filter(p => p.isBot).length;
             config.watch.count(isPractice(room) ? 'practice' : 'started');
@@ -487,12 +493,13 @@ const attachGameServer = (io, options = {}) => {
     const packRoom = (room) => v8.serialize({
         game: room.game.toData(),
         isPublic: room.isPublic,
+        solo: room.solo,
         timer: room.timer,
         trail: room.trail,
         moves: room.moves,
         nextRoundAt: room.nextRoundAt,
-        seats: [...room.seats.values()].map(({ playerId, token, left, isBot, botSpeed, misses, guest, wasPerson, accountId, result }) => (
-            { playerId, token, left, isBot, botSpeed, misses, guest, wasPerson, accountId: accountId && String(accountId), result }
+        seats: [...room.seats.values()].map(({ playerId, token, left, isBot, botSpeed, botSkill, misses, guest, wasPerson, accountId, result }) => (
+            { playerId, token, left, isBot, botSpeed, botSkill, misses, guest, wasPerson, accountId: accountId && String(accountId), result }
         ))
     });
 
@@ -639,9 +646,11 @@ const attachGameServer = (io, options = {}) => {
             const { room } = seat;
             if (data.timerSettings) room.timer = cleanTimerSettings(data.timerSettings);
             seatSocket(seat, socket);
-            // Practice starts at once, against bots only
+            // Against bots only, so there is nobody to wait for
             if (data.practice === true) {
-                while (room.game.players.length < MAX_PLAYERS) addBot(room);
+                const { bots, skill } = cleanSolo(data);
+                room.solo = skill;
+                while (room.game.players.length < bots + 1) addBot(room);
                 begin(room);
             } else broadcast(room);
         });
@@ -828,6 +837,24 @@ const attachGameServer = (io, options = {}) => {
             const result = game.manualStartNextRound(seat.playerId);
             if (!result.success) return fail(result.error);
             onGameEvent(room, 'roundStarted', { round: game.currentRound });
+        });
+
+        // Alone with bots and out of cards or out of the game: no need to watch.
+        // Plays on to the next round this player is in, or to the end.
+        onSeated('skipAhead', (seat, room) => {
+            const { game } = room;
+            const { isSafe, isEliminated } = player(seat);
+            if (!room.solo || game.gameState !== 'playing' || !(isEliminated || (isSafe && game.roundInProgress))) return;
+            for (let turns = 0; turns < MOST_SKIPPED && game.gameState === 'playing'; turns++) {
+                if (!game.roundInProgress) {
+                    if (!isEliminated) break;
+                    game.startNextRound();
+                    room.trail = [];
+                }
+                const { id } = game.getCurrentPlayer();
+                playTurn(game, id, room.seats.get(id).botSkill);
+            }
+            afterMove(room, { played: true });
         });
 
         onSeated('votePlayAgain', (seat, room) => {
