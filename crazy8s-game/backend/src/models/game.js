@@ -13,6 +13,7 @@ class Game {
         this.drawPile = [];
         this.discardPile = [];
         this.currentPlayerIndex = 0;
+        this.firstPlayerId = null; // who started this round
         this.gameState = 'waiting'; // 'waiting', 'playing', 'finished'
         this.direction = 1; // 1 for clockwise, -1 for counterclockwise
         this.declaredSuit = null; // For wild cards (8s)
@@ -55,7 +56,15 @@ class Game {
         }));
     }
 
-    startGame() {
+    // The start passes round the table, skipping anyone no longer playing
+    passTheStart(table, playing) {
+        const last = table.findIndex(p => p.id === this.firstPlayerId);
+        const next = table.map((_, i) => table[(last + 1 + i) % table.length]).find(p => playing.includes(p));
+        this.currentPlayerIndex = playing.indexOf(next);
+        this.firstPlayerId = next.id;
+    }
+
+    startGame(first = 0) {
         if (this.gameState !== 'waiting') {
             return { success: false, error: 'Game has already started' };
         }
@@ -90,7 +99,8 @@ class Game {
         this.gameState = 'playing';
         this.roundInProgress = true;
         this.tournamentStartTime = Date.now();
-        this.currentPlayerIndex = 0;
+        this.currentPlayerIndex = first;
+        this.firstPlayerId = this.players[first].id;
         
         // Make sure activePlayers is properly set
         this.activePlayers = this.players.filter(p => !p.isEliminated);
@@ -1102,7 +1112,7 @@ class Game {
         this.drawStack = 0;
         this.declaredSuit = null;
         this.direction = 1;
-        this.currentPlayerIndex = 0;
+        this.passTheStart(this.players, this.activePlayers);
         this.pendingTurnPass = null;
         this.playersWhoHaveDrawn.clear();
         
@@ -1267,6 +1277,8 @@ class Game {
         logger.debug(`Resetting with ${connectedPlayers.length} connected players:`, 
             connectedPlayers.map(p => p.name));
 
+        this.passTheStart(this.players, connectedPlayers);
+
         // Update players list to only include connected players
         this.players = connectedPlayers;
         this.activePlayers = [...connectedPlayers];
@@ -1275,7 +1287,6 @@ class Game {
         this.gameState = 'playing';
         this.drawPile = [];
         this.discardPile = [];
-        this.currentPlayerIndex = 0;
         this.declaredSuit = null;
         this.drawStack = 0;
         this.direction = 1;

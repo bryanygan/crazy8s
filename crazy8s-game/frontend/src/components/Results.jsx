@@ -1,8 +1,20 @@
 import Dialog from './Dialog';
 
-const Results = ({ game, me, isHost, send, onLeave, onNextGame, result, signedIn, keptClaim, onAccount }) => {
+const Results = ({ game, me, isHost, send, onLeave, onNextGame, onSolo, onSoloAgain, result, signedIn, keptClaim, onAccount }) => {
   const winner = game.tournament.winner;
   const title = winner?.id === me ? 'You win!' : `${winner?.name} wins`;
+
+  if (game.solo) {
+    const bots = game.players.length - 1;
+    return (
+      <Dialog title={title}>
+        <p>{winner?.id === me ? `You beat ${bots === 1 ? 'a' : bots} ${game.solo} bot${bots === 1 ? '' : 's'}.` : 'Better luck next time.'}</p>
+        <button type="button" className="button" onClick={onSoloAgain}>Play again</button>
+        <button type="button" className="button button-quiet" onClick={onSolo}>Change the bots</button>
+        <button type="button" className="button button-quiet" onClick={onLeave}>Back to the start</button>
+      </Dialog>
+    );
+  }
 
   if (game.isPublic) {
     // A game played as a guest is only mine once signing in has claimed it
