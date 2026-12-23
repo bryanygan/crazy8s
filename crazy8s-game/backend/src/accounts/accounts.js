@@ -7,8 +7,9 @@ const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const CODE_MS = 10 * MINUTE;
 const TRIES = 5;
-const CODES_PER_HOUR = 5; // to one address
+const CODES_PER_HOUR = 5; // to one address (including aliases)
 const SESSION_MS = 90 * DAY;
+const MAX_SESSIONS = 20; // active sessions kept per account
 const CLAIM_MS = DAY; // how long a guest has to keep a finished game
 
 // Something the player can put right, in words they can be shown
@@ -25,7 +26,21 @@ const isText = (value) => typeof value === 'string' && value.length > 0 && value
 
 const cleanEmail = (value) => {
     const email = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    return email.length <= 200 && /^[^\s@<>(),;:"\\]+@[^\s@<>(),;:"\\]+\.[^\s@<>(),;:"\\.]{2,}$/.test(email) ? email : null;
+    if (email.length > 200) return null;
+    if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(email)) return null;
+    const [local, domain] = email.split('@');
+    if (local.startsWith('.') || local.endsWith('.') || local.includes('..') || domain.includes('..')) return null;
+    return email;
+};
+
+// Canonical key used only for rate-limiting sign-in codes, so +tags or Gmail
+// dot variations cannot bypass the per-address hourly limit.
+const emailRateKey = (email) => {
+    const [rawLocal, rawDomain] = email.split('@');
+    const domain = rawDomain === 'googlemail.com' ? 'gmail.com' : rawDomain;
+    let local = rawLocal.split('+')[0] || rawLocal;
+    if (domain === 'gmail.com') local = local.replace(/\./g, '');
+    return `${local}@${domain}`;
 };
 
 const streaks = (wins) => {
@@ -48,37 +63,58 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
     const codes = db.collection('codes');
     const sessions = db.collection('sessions');
     const results = db.collection('results');
+    const emailQuota = db.collection('emailQuota');
     const at = (ms = 0) => new Date(now() + ms);
 
-    let day = 0;
-    let sentToday = 0;
-    // Someone hammering sign-in must not use up what the email provider allows
-    const countEmail = () => {
-        const today = Math.floor(now() / DAY);
-        if (today !== day) [day, sentToday] = [today, 0];
-        if (sentToday >= dailyEmails) throw new Refused("We can't send any more codes today. Please try again tomorrow.", 503);
-        sentToday++;
+    const todayKey = () => new Date(now()).toISOString().slice(0, 10);
+
+    // Persisted in MongoDB so restarts and multiple replicas still respect the
+    // provider's daily email allowance.
+    const reserveEmail = async () => {
+        const _id = todayKey();
+        await emailQuota.updateOne(
+            { _id },
+            { $setOnInsert: { sent: 0, expiresAt: at(2 * DAY) } },
+            { upsert: true }
+        );
+        const reserved = await emailQuota.findOneAndUpdate(
+            { _id, sent: { $lt: dailyEmails } },
+            { $inc: { sent: 1 } },
+            { returnDocument: 'after' }
+        );
+        if (!reserved) throw new Refused("We can't send any more codes today. Please try again tomorrow.", 503);
+        return _id;
+    };
+
+    const releaseEmail = async (quotaId) => {
+        await emailQuota.updateOne({ _id: quotaId, sent: { $gt: 0 } }, { $inc: { sent: -1 } }).catch(() => {});
     };
 
     const requestCode = async (address) => {
         const email = cleanEmail(address);
         if (!email) throw new Refused("That doesn't look like an email address");
+        const emailKey = emailRateKey(email);
 
-        const recent = await codes.countDocuments({ email, sentAt: { $gt: at(-60 * MINUTE) } });
+        const recent = await codes.countDocuments({ emailKey, sentAt: { $gt: at(-60 * MINUTE) } });
         if (recent >= CODES_PER_HOUR) throw new Refused('Too many codes were sent to that address. Please try again in an hour.', 429);
-        countEmail();
+        const quotaId = await reserveEmail();
 
         // The request belongs to this browser. A stranger asking for codes for
         // your address can neither use yours up nor cancel it.
         const request = secret();
+        const codeId = hash(request);
         const code = String(crypto.randomInt(1000000)).padStart(6, '0');
         await codes.insertOne({
-            _id: hash(request), email, code: hash(request + code), tries: 0,
+            _id: codeId, email, emailKey, code: hash(request + code), tries: 0,
             sentAt: at(), validUntil: at(CODE_MS), expiresAt: at(60 * MINUTE)
         });
         try {
             await sendCode(email, code);
         } catch (error) {
+            await Promise.all([
+                codes.deleteOne({ _id: codeId }).catch(() => {}),
+                releaseEmail(quotaId)
+            ]);
             error.publicMessage = "We couldn't send the email. Please try again in a few minutes.";
             throw error;
         }
@@ -116,6 +152,8 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
         );
         const token = secret();
         await sessions.insertOne({ _id: hash(token), accountId: account._id, createdAt: at(), expiresAt: at(SESSION_MS) });
+        const stale = await sessions.find({ accountId: account._id }, { projection: { _id: 1 } }).sort({ createdAt: -1, _id: -1 }).skip(MAX_SESSIONS).toArray();
+        if (stale.length) await sessions.deleteMany({ _id: { $in: stale.map(s => s._id) } });
         const kept = await keepResult(account._id, claim);
         return { token, kept, account: await describe(account) };
     };
@@ -177,4 +215,4 @@ const createAccounts = ({ db, sendCode, now = Date.now, dailyEmails = 90 }) => {
     return { idFrom, requestCode, signIn, find, describe, signOut, remove, prepareResults };
 };
 
-module.exports = { createAccounts, Refused };
+module.exports = { createAccounts, Refused, cleanEmail, emailRateKey };

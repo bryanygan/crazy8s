@@ -25,7 +25,12 @@ const mailerFrom = (env) => {
         const send = sendWithResend(env.RESEND_API_KEY, env.EMAIL_FROM);
         return (to, code) => send(to, `${code} is your Crazy 8's code`, textFor(code));
     }
-    if (env.EMAIL_TO_LOG === 'true') return writeToLog;
+    if (env.EMAIL_TO_LOG === 'true') {
+        if (env.NODE_ENV === 'production' && env.ALLOW_EMAIL_TO_LOG !== 'true') {
+            throw new Error('EMAIL_TO_LOG=true is refused in production. Set RESEND_API_KEY, or ALLOW_EMAIL_TO_LOG=true only for local testing.');
+        }
+        return writeToLog;
+    }
     throw new Error('Accounts are enabled, so RESEND_API_KEY must be set (or EMAIL_TO_LOG=true, but never on the live site)');
 };
 

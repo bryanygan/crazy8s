@@ -4,6 +4,7 @@ const crypto = require('crypto');
 
 const NEXT_ROUND_DELAY_MS = 10000;
 const MAX_DRAW_STACK = 200;
+const MAX_TOTAL_CARDS = 52 * 12; // prevents unbounded memory growth within a single round
 
 class Game {
     constructor(playerIds, playerNames, creatorId = null) {
@@ -739,6 +740,7 @@ class Game {
         while (cardsStillNeeded > 0 && decksAdded < maxDecksToAdd) {
             logger.debug(`  Adding new deck #${decksAdded + 1} - still need ${cardsStillNeeded} cards`);
             const newCardsAdded = this.addNewDeck();
+            if (newCardsAdded === 0) break;
             decksAdded++;
             
             if (decksAdded === 1) {
@@ -887,6 +889,11 @@ class Game {
     }
 
     addNewDeck() {
+        const totalCards = this.drawPile.length + this.discardPile.length + this.players.reduce((sum, p) => sum + p.hand.length, 0);
+        if (totalCards >= MAX_TOTAL_CARDS) {
+            logger.warn(`Card limit (${MAX_TOTAL_CARDS}) reached in game ${this.id}; not adding another deck`);
+            return 0;
+        }
         logger.debug('🆕 Adding new deck due to high card demand...');
         
         const { createDeck, shuffleDeck } = require('../utils/deck');
@@ -1030,14 +1037,36 @@ class Game {
         this.nextRoundTimer.unref();
     }
 
-    // Everything but the timer and the listener is plain data
+    // Plain JSON-safe snapshot (Sets as arrays, player refs as IDs)
     toData() {
         const { onEvent, nextRoundTimer, ...data } = this; // eslint-disable-line no-unused-vars
-        return data;
+        const ids = (list) => (list || []).map(p => (typeof p === 'string' ? p : p.id));
+        return {
+            ...data,
+            playersWhoHaveDrawn: [...(this.playersWhoHaveDrawn || [])],
+            playAgainVotes: [...(this.playAgainVotes || [])],
+            activePlayers: ids(this.activePlayers),
+            safeePlayers: ids(this.safeePlayers),
+            eliminatedPlayers: ids(this.eliminatedPlayers),
+            safePlayersThisRound: ids(this.safePlayersThisRound),
+            eliminatedThisRound: ids(this.eliminatedThisRound),
+            tournamentWinner: this.tournamentWinner ? (typeof this.tournamentWinner === 'string' ? this.tournamentWinner : this.tournamentWinner.id) : null
+        };
     }
 
     static fromData(data) {
-        return Object.assign(new Game([], []), data);
+        const game = Object.assign(new Game([], []), data);
+        const byId = new Map(game.players.map(p => [p.id, p]));
+        const resolve = (list) => (list || []).map(item => (typeof item === 'string' ? byId.get(item) : item)).filter(Boolean);
+        game.playersWhoHaveDrawn = new Set(data.playersWhoHaveDrawn || []);
+        game.playAgainVotes = new Set(data.playAgainVotes || []);
+        game.activePlayers = resolve(data.activePlayers);
+        game.safeePlayers = resolve(data.safeePlayers);
+        game.eliminatedPlayers = resolve(data.eliminatedPlayers);
+        game.safePlayersThisRound = resolve(data.safePlayersThisRound);
+        game.eliminatedThisRound = resolve(data.eliminatedThisRound);
+        game.tournamentWinner = typeof data.tournamentWinner === 'string' ? (byId.get(data.tournamentWinner) ?? null) : (data.tournamentWinner ?? null);
+        return game;
     }
 
     // Manual start next round (can be called by safe players)

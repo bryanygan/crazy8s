@@ -26,7 +26,11 @@ const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000')
 
 // How many proxies sit in front of us. Never trust them all, or anyone could
 // fake their IP address and dodge the rate limits.
-const proxyHops = (value) => (value === 'true' ? 1 : Number(value) || 0);
+const proxyHops = (value) => (value === 'true' ? 1 : Math.max(0, Math.floor(Number(value) || 0)));
+
+const isAllowedOrigin = (origin) => allowedOrigins.some(allowed => (
+    allowed instanceof RegExp ? allowed.test(origin) : allowed === origin
+));
 
 const hops = proxyHops(process.env.TRUST_PROXY);
 // The same answer as req.ip, for connections that don't go through Express.
@@ -54,17 +58,21 @@ if (process.env.NODE_ENV !== 'test') {
 app.get('/health', (req, res) => res.json({ status: 'healthy' }));
 
 // The website reports its own errors here. Anybody can write to it, so it is
-// kept short and rare, and treated as text.
+// kept short and rare, restricted to our site's bundle format, and treated as text.
+const PROBLEM_WHERE = /^[\w.-]+\.js:\d+:\d+$/;
 app.post('/api/problem', limit(10, 60), express.json({ limit: '4kb' }), (req, res) => {
-    const parts = [req.body?.message, req.body?.where].map(cleanChat).filter(Boolean);
-    if (parts.length) {
-        logger.warn(`Problem in a browser: ${parts.join(' at ')}`);
-        watch.problem('browser', parts.join('\n'));
-    }
+    const origin = req.get('Origin');
+    if (origin && !isAllowedOrigin(origin)) return res.status(204).end();
+    if (isProduction && !origin) return res.status(204).end();
+    const message = cleanChat(req.body?.message);
+    const where = cleanChat(req.body?.where);
+    if (!message || !PROBLEM_WHERE.test(where)) return res.status(204).end();
+    logger.warn(`Problem in a browser: ${message} at ${where}`);
+    watch.problem('browser', `${message}\n${where}`);
     res.status(204).end();
 });
 
-if (accounts) app.use('/api/account', require('./accounts/routes')(accounts));
+if (accounts) app.use('/api/account', require('./accounts/routes')(accounts, { verifyHuman: accounts.verifyHuman }));
 
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
 

@@ -10,17 +10,19 @@ const connectDatabase = require('../src/accounts/database');
 const { createAccounts } = require('../src/accounts/accounts');
 const accountRoutes = require('../src/accounts/routes');
 const { mailerFrom } = require('../src/accounts/mail');
-const { save, restore, weekly, latest } = require('../scripts/backup');
+const { save, restore, weekly, latest, parseKey } = require('../scripts/backup');
 const { storageFrom } = require('../scripts/storage');
+const { verifierFrom } = require('../src/accounts/turnstile');
 
 let mongo, database, clock, sent, api;
 const HOUR = 60 * 60 * 1000;
 
 const start = (options = {}) => {
-    const accounts = createAccounts({ db: database.db, now: () => clock, sendCode: async (to, code) => { sent.push({ to, code }); }, ...options });
+    const { verifyHuman = null, ...accountOptions } = options;
+    const accounts = createAccounts({ db: database.db, now: () => clock, sendCode: async (to, code) => { sent.push({ to, code }); }, ...accountOptions });
     const app = express();
     app.set('trust proxy', 1);
-    app.use('/api/account', accountRoutes(accounts));
+    app.use('/api/account', accountRoutes(accounts, { verifyHuman }));
     return { accounts, app };
 };
 
@@ -38,7 +40,7 @@ afterAll(async () => {
 beforeEach(async () => {
     clock = Date.now();
     sent = [];
-    for (const name of ['accounts', 'codes', 'sessions', 'results']) await database.db.collection(name).deleteMany({});
+    for (const name of ['accounts', 'codes', 'sessions', 'results', 'emailQuota']) await database.db.collection(name).deleteMany({});
     api = start();
 });
 
@@ -107,7 +109,7 @@ describe('signing in', () => {
         await post('/session', { request: mine, code: myCode }).expect(200);
     });
 
-    test.each([undefined, null, 5, {}, { $gt: '' }, [], '', 'ann', 'ann@', 'a b@c.de', 'a@b', 'a@b.c,d@e.fg', 'a@b.co\nBcc: x@y.zz', `${'a'.repeat(200)}@b.co`])('%p is not accepted as an address', async (email) => {
+    test.each([undefined, null, 5, {}, { $gt: '' }, [], '', 'ann', 'ann@', 'a b@c.de', 'a@b', 'a@b.c,d@e.fg', 'a@b.co\nBcc: x@y.zz', 'a..b@c.de', '.a@b.de', 'аlice@gmail.com', `${'a'.repeat(200)}@b.co`])('%p is not accepted as an address', async (email) => {
         await post('/code', { email }).expect(400);
         expect(sent).toEqual([]);
     });
@@ -130,11 +132,15 @@ describe('signing in', () => {
 });
 
 describe('limits', () => {
-    test('one address gets at most 5 codes an hour', async () => {
-        for (let i = 0; i < 5; i++) await askFor('ann@example.com');
-        await post('/code', { email: 'ann@example.com' }).expect(429);
+    test('one address gets at most 5 codes an hour, including Gmail aliases', async () => {
+        await askFor('alice@gmail.com');
+        await askFor('a.lice@gmail.com');
+        await askFor('alice+1@gmail.com');
+        await askFor('alice+2@googlemail.com');
+        await askFor('a.l.i.c.e+work@gmail.com');
+        await post('/code', { email: 'alice@gmail.com' }).expect(429);
         clock += HOUR + 1;
-        await askFor('ann@example.com');
+        await askFor('alice@gmail.com');
     });
 
     test('one network gets at most 10 codes an hour', async () => {
@@ -144,10 +150,11 @@ describe('limits', () => {
         await ask(12, '5.6.7.8').expect(200);
     });
 
-    test('there is a daily limit for everyone together', async () => {
+    test('there is a daily limit for everyone together that survives restart', async () => {
         api = start({ dailyEmails: 2 });
         await askFor('a@example.com');
         await askFor('b@example.com');
+        api = start({ dailyEmails: 2 });
         await post('/code', { email: 'c@example.com' }).expect(503);
         clock += 24 * HOUR;
         await askFor('c@example.com');
@@ -234,11 +241,34 @@ describe('results', () => {
 });
 
 describe('when something is down', () => {
-    test('a failed email says so and makes no account', async () => {
-        api = start({ sendCode: async () => { throw new Error('no'); } });
+    test('a failed email says so, makes no account, and releases quotas', async () => {
+        let shouldFail = true;
+        api = start({
+            dailyEmails: 1,
+            sendCode: async (to, code) => {
+                if (shouldFail) throw new Error('no');
+                sent.push({ to, code });
+            }
+        });
         const res = await post('/code', { email: 'ann@example.com' }).expect(503);
         expect(res.body.error).toMatch(/couldn't send the email/);
         expect(await database.db.collection('accounts').countDocuments()).toBe(0);
+        expect(await database.db.collection('codes').countDocuments()).toBe(0);
+        shouldFail = false;
+        await post('/code', { email: 'ann@example.com' }).expect(200);
+    });
+
+    test('concurrent sessions per account are capped', async () => {
+        const tokens = [];
+        for (let i = 0; i < 22; i++) {
+            clock += HOUR + 1;
+            const { request: id } = await api.accounts.requestCode('ann@example.com');
+            const { token } = await api.accounts.signIn({ request: id, code: sent.at(-1).code });
+            tokens.push(token);
+        }
+        expect(await database.db.collection('sessions').countDocuments()).toBe(20);
+        await me(tokens[0]).expect(401);
+        await me(tokens.at(-1)).expect(200);
     });
 
     test('without the database, sign-in fails clearly instead of pretending', async () => {
@@ -253,9 +283,11 @@ describe('when something is down', () => {
         await away.close();
     }, 20000);
 
-    test('accounts refuse to start without a way to send codes', () => {
+    test('accounts refuse to start without a way to send codes, and refuse log-only email in production', () => {
         expect(() => mailerFrom({})).toThrow(/RESEND_API_KEY/);
         expect(mailerFrom({ EMAIL_TO_LOG: 'true' })).toBeInstanceOf(Function);
+        expect(() => mailerFrom({ NODE_ENV: 'production', EMAIL_TO_LOG: 'true' })).toThrow(/refused in production/);
+        expect(mailerFrom({ NODE_ENV: 'production', EMAIL_TO_LOG: 'true', ALLOW_EMAIL_TO_LOG: 'true' })).toBeInstanceOf(Function);
     });
 });
 
@@ -313,4 +345,42 @@ test('weekly backups go to private storage, and only the newest eight stay', asy
     await expect(weekly(database.db, storage, new Date(clock + 90 * 24 * HOUR))).rejects.toThrow(/intact/);
     expect(ours()).toHaveLength(9); // nothing old was deleted
     await new Promise(resolve => bucket.close(resolve));
+});
+
+test('encrypted backups round-trip with AES-256-GCM and reject wrong key or tampering', async () => {
+    const key = Buffer.alloc(32, 7);
+    const wrongKey = Buffer.alloc(32, 9);
+    await signIn('ann@example.com', { name: 'Ann' });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crazy8s-enc-'));
+    const file = path.join(dir, 'backup.gz.enc');
+    expect(await save(database.db, file, { encryptionKey: key })).toEqual({ accounts: 1, results: 0 });
+    expect(fs.readFileSync(file).toString('utf8')).not.toContain('ann@example.com');
+    expect(() => parseKey('short')).toThrow(/32-byte/);
+
+    const fresh = connectDatabase(mongo.getUri('restored_enc'));
+    await fresh.ready;
+    await expect(restore(fresh.db, file)).rejects.toThrow(/BACKUP_ENCRYPTION_KEY/);
+    await expect(restore(fresh.db, file, { encryptionKey: wrongKey })).rejects.toThrow(/decrypt/);
+
+    const tampered = fs.readFileSync(file);
+    tampered[tampered.length - 1] ^= 0xff;
+    const badFile = path.join(dir, 'tampered.gz.enc');
+    fs.writeFileSync(badFile, tampered);
+    await expect(restore(fresh.db, badFile, { encryptionKey: key })).rejects.toThrow(/decrypt/);
+
+    expect(await restore(fresh.db, file, { encryptionKey: key })).toEqual({ accounts: 1, results: 0 });
+    expect(await fresh.db.collection('accounts').countDocuments()).toBe(1);
+    await fresh.close();
+    fs.rmSync(dir, { recursive: true });
+});
+
+test('turnstile verification gates sign-in code requests when configured', async () => {
+    expect(verifierFrom({})).toBeNull();
+    const verifyHuman = jest.fn(async (token) => token === 'good-token');
+    api = start({ verifyHuman });
+    await post('/code', { email: 'ann@example.com' }).expect(400);
+    await post('/code', { email: 'ann@example.com', turnstileToken: 'bad-token' }).expect(400);
+    expect(sent).toEqual([]);
+    await post('/code', { email: 'ann@example.com', turnstileToken: 'good-token' }).expect(200);
+    expect(sent).toHaveLength(1);
 });

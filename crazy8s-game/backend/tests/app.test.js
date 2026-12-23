@@ -56,3 +56,25 @@ test('a broken request is refused without raising an alarm', async () => {
     await request(app).post('/api/problem').set('Content-Type', 'application/json').send('{broken').expect(400);
     expect(error).not.toHaveBeenCalled();
 });
+
+test('browser problem reports from foreign origins or invalid locations are ignored', async () => {
+    let app;
+    let warn;
+    jest.isolateModules(() => {
+        warn = jest.spyOn(require('../src/utils/logger'), 'warn').mockImplementation(() => {});
+        ({ app } = require('../src/app'));
+    });
+    await request(app).post('/api/problem').set('Origin', 'https://evil.example').send({ message: 'hi', where: 'index-abc.js:1:1' }).expect(204);
+    await request(app).post('/api/problem').send({ message: 'spoofed text', where: 'not-a-bundle' }).expect(204);
+    expect(warn).not.toHaveBeenCalled();
+    await request(app).post('/api/problem').send({ message: 'TypeError: x', where: 'index-abc.js:10:5' }).expect(204);
+    expect(warn).toHaveBeenCalledTimes(1);
+});
+
+test('networkOf canonicalizes IPv6 and IPv4-mapped addresses', () => {
+    const { networkOf } = require('../src/utils/limit');
+    expect(networkOf('2001:0db8:0000:0001::1')).toBe('2001:db8:0:1');
+    expect(networkOf('2001:DB8:0:1::9')).toBe('2001:db8:0:1');
+    expect(networkOf('::ffff:192.0.2.1')).toBe('192.0.2.1');
+    expect(networkOf('2001:db8::1::2')).toBeNull();
+});

@@ -6,9 +6,10 @@ const RETRY_MS = 10 * 1000;
 
 const INDEXES = {
     accounts: [[{ email: 1 }, { unique: true }]],
-    codes: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ email: 1, sentAt: 1 }]],
+    codes: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ email: 1, sentAt: 1 }], [{ emailKey: 1, sentAt: 1 }]],
     sessions: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ accountId: 1 }]],
     results: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }], [{ accountId: 1, finishedAt: 1 }]],
+    emailQuota: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }]],
     handover: [[{ expiresAt: 1 }, { expireAfterSeconds: 0 }]]
 };
 

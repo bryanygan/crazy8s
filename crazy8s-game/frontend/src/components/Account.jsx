@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { TURNSTILE_SITE_KEY } from '../config';
 import Dialog from './Dialog';
+import Turnstile from './Turnstile';
 
 // Runs one thing at a time, and keeps what went wrong
 const useTask = () => {
@@ -22,16 +24,26 @@ const SignIn = ({ askForCode, signIn, onClose }) => {
   const [email, setEmail] = useState('');
   const [request, setRequest] = useState(null);
   const [code, setCode] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const { busy, problem, run } = useTask();
 
   const submit = (e) => {
     e.preventDefault();
     run(async () => {
       if (request) return signIn(request, code);
-      setRequest(await askForCode(email));
-      setCode('');
+      try {
+        setRequest(await askForCode(email, turnstileToken));
+        setCode('');
+        setTurnstileToken('');
+      } catch (error) {
+        setTurnstileReset(n => n + 1);
+        throw error;
+      }
     });
   };
+
+  const waitingForCheck = !request && Boolean(TURNSTILE_SITE_KEY) && !turnstileToken;
 
   return (
     <Dialog title={request ? 'Check your email' : 'Sign in'} onClose={onClose}>
@@ -53,8 +65,9 @@ const SignIn = ({ askForCode, signIn, onClose }) => {
             <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus autoComplete="email" maxLength={200} />
           </label>
         )}
+        {!request && <Turnstile siteKey={TURNSTILE_SITE_KEY} onToken={setTurnstileToken} resetKey={turnstileReset} />}
         {problem && <p className="problem" role="alert">{problem}</p>}
-        <button type="submit" className="button" disabled={busy}>{request ? 'Sign in' : 'Email me a code'}</button>
+        <button type="submit" className="button" disabled={busy || waitingForCheck}>{request ? 'Sign in' : 'Email me a code'}</button>
       </form>
       {request
         ? <button type="button" className="button button-quiet" onClick={() => setRequest(null)}>Change address or resend</button>
